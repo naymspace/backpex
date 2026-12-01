@@ -103,7 +103,7 @@ defmodule Backpex.MixProject do
       {:phoenix_ecto, "~> 4.4"},
 
       # generators
-      {:igniter, "~> 0.8", optional: true},
+      {:igniter, "~> 0.9", optional: true},
       {:igniter_js, "~> 0.5", optional: true}
     ] ++ integration_test_deps()
   end
