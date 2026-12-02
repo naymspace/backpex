@@ -60,4 +60,14 @@ defmodule Backpex.E2ECase do
 
     session
   end
+
+  @doc """
+  The key that moves the focus to the next focusable element, for `PhoenixTest.Playwright.press/3`.
+
+  WebKit on macOS moves the focus with Tab only between text fields, like Safari by default, and with Alt+Tab to every
+  focusable element. Everywhere else, including WebKit on Linux in CI, Tab does that.
+  """
+  def tab_key do
+    if Config.global(:browser) == :webkit and :os.type() == {:unix, :darwin}, do: "Alt+Tab", else: "Tab"
+  end
 end
