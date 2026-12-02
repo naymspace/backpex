@@ -371,15 +371,16 @@ defmodule Backpex.HTML.ComboboxTest do
       refute search?.(searchable: false, on_search: "search")
     end
 
-    test "is shown from eight options by default" do
-      search? = fn count ->
+    test "is shown from eight options by default, also for a threshold of nil" do
+      search? = fn count, opts ->
         options = Enum.map(1..count, &"Option #{&1}")
-        count(render_combobox(options: options), "[data-part=search]") == 1
+        count(render_combobox([options: options] ++ opts), "[data-part=search]") == 1
       end
 
-      assert Combobox.default_search_threshold() == 8
-      refute search?.(7)
-      assert search?.(8)
+      refute search?.(7, [])
+      assert search?.(8, [])
+      refute search?.(7, search_threshold: nil)
+      assert search?.(8, search_threshold: nil)
     end
 
     test "has an id but no name, so it is never submitted, and points to the listbox" do
@@ -448,8 +449,7 @@ defmodule Backpex.HTML.ComboboxTest do
       assert Combobox.search_attrs(true) == %{searchable: true, search_threshold: 0}
       assert Combobox.search_attrs(false) == %{searchable: false}
       assert Combobox.search_attrs(3) == %{searchable: true, search_threshold: 3}
-      assert Combobox.search_attrs(nil) == %{searchable: true, search_threshold: Combobox.default_search_threshold()}
-      assert Combobox.default_search_threshold() == 8
+      assert Combobox.search_attrs(nil) == %{searchable: true, search_threshold: 8}
     end
   end
 

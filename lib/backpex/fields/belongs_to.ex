@@ -33,10 +33,11 @@ defmodule Backpex.Fields.BelongsTo do
     searchable_options: [
       doc: """
       Whether the popup has a search input: `true`, `false`, or the number of options from which it has one. With
-      `server_search`, the number counts the options of the options query, not the loaded page. Defaults to
-      `Backpex.HTML.Combobox.default_search_threshold/0`, which is 8, so a short list has no search input.
+      `server_search`, the number counts the options of the options query, not the loaded page. Defaults to 8, so a
+      short list has no search input.
       """,
-      type: {:or, [:boolean, :non_neg_integer]}
+      type: {:or, [:boolean, :non_neg_integer]},
+      default: 8
     ],
     server_search: [
       doc: """

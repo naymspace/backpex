@@ -50,8 +50,7 @@ defmodule Backpex.Filters.Select do
 
   @doc """
   Whether the popup has a search input that filters the options: `true`, `false`, or the number of options from which
-  it has one. Defaults to `Backpex.HTML.Combobox.default_search_threshold/0`, which is 8, so a short list has
-  no search input.
+  it has one. Defaults to 8, so a short list has no search input.
   """
   @callback searchable :: boolean() | non_neg_integer()
 
