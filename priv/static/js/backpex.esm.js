@@ -1487,6 +1487,11 @@ function typeaheadIndex(labels, enabled, buffer, current) {
   }
   return -1;
 }
+function cssLimit(value, base) {
+  const number = parseFloat(value);
+  if (Number.isNaN(number)) return Infinity;
+  return value.trim().endsWith("%") ? base * number / 100 : number;
+}
 function isPrintableKey(event) {
   return event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
 }
@@ -1507,6 +1512,8 @@ var combobox_default = {
     this.openController = null;
     this.stopAutoUpdate = null;
     this.popupMaxHeight = Infinity;
+    this.popupMaxWidth = Infinity;
+    this.popupWidth = 0;
     this.controller = new AbortController();
     const options = { signal: this.controller.signal };
     const on = (type, handler) => {
@@ -1775,9 +1782,11 @@ var combobox_default = {
     this.setActive(selected ? selected.dataset.value : this.firstNavigableValue(), { scroll: false });
     this.syncOpenState();
     this.part("search")?.focus({ preventScroll: true });
-    popup.style.maxHeight = "";
-    const maxHeight = parseFloat(getComputedStyle(popup).maxHeight);
-    this.popupMaxHeight = Number.isNaN(maxHeight) ? Infinity : maxHeight;
+    Object.assign(popup.style, { maxHeight: "", maxWidth: "", minWidth: "" });
+    const style = getComputedStyle(popup);
+    this.popupMaxHeight = cssLimit(style.maxHeight, window.innerHeight);
+    this.popupMaxWidth = cssLimit(style.maxWidth, window.innerWidth);
+    this.popupWidth = 0;
     this.startPositioning().then(() => {
       if (this.isOpen) this.activeOption()?.scrollIntoView({ block: "nearest" });
     });
@@ -1846,8 +1855,11 @@ var combobox_default = {
     this.stopAutoUpdate = null;
   },
   // The popup opens below the control and flips above it when it does not
-  // fit below. It is at least as wide as the control, stays inside the
-  // viewport and is never taller than the room on its side.
+  // fit below. It stays inside the viewport and is never taller than the room
+  // on its side or larger than its classes allow. It is at least as wide as
+  // the control, also when its classes allow less: a minimum width wins over
+  // a maximum width. While it is open it keeps the width it has reached, so
+  // that it does not jump when a search leaves only short options.
   position(control, popup) {
     return computePosition2(control, popup, {
       strategy: "fixed",
@@ -1859,10 +1871,11 @@ var combobox_default = {
         size2({
           padding: VIEWPORT_MARGIN,
           apply: ({ availableWidth, availableHeight, rects }) => {
-            const maxWidth = Math.max(0, availableWidth);
+            const room = Math.max(0, availableWidth);
+            this.popupWidth = Math.max(this.popupWidth, rects.floating.width);
             Object.assign(popup.style, {
-              minWidth: `${Math.min(rects.reference.width, maxWidth)}px`,
-              maxWidth: `${maxWidth}px`,
+              minWidth: `${Math.min(Math.max(rects.reference.width, this.popupWidth), room)}px`,
+              maxWidth: `${Math.min(room, this.popupMaxWidth)}px`,
               maxHeight: `${Math.max(0, Math.min(availableHeight, this.popupMaxHeight))}px`
             });
           }

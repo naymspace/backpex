@@ -649,6 +649,15 @@ defmodule Backpex.HTML.ComboboxTest do
       popup_class = doc |> attribute("[data-part=popup]", "class") |> hd()
       assert popup_class =~ "max-h-40"
       refute popup_class =~ "max-h-80"
+      refute popup_class =~ "max-w-sm"
+    end
+
+    test "limits the size of the popup by default" do
+      classes =
+        [options: ~w(a b)] |> render_combobox() |> attribute("[data-part=popup]", "class") |> hd() |> String.split()
+
+      assert "max-h-80" in classes
+      assert "max-w-sm" in classes
     end
 
     test "names the trigger and the listbox by a label outside the combobox" do

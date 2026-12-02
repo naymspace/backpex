@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 
 import Combobox, {
+  cssLimit,
   matchesQuery,
   nextEnabledIndex,
   normalizeText,
@@ -131,6 +132,23 @@ describe('typeaheadIndex', () => {
 // The hook's DOM behaviour is covered by the browser tests. These cover what a
 // browser test cannot observe deterministically: timers and the order in which
 // search replies arrive.
+describe('cssLimit', () => {
+  test('reads a computed maximum size in pixels', () => {
+    expect(cssLimit('384px', 1280)).toBe(384)
+    expect(cssLimit('320.5px', 1280)).toBe(320.5)
+  })
+
+  test('is unlimited without a maximum size', () => {
+    expect(cssLimit('none', 1280)).toBe(Infinity)
+    expect(cssLimit('', 1280)).toBe(Infinity)
+  })
+
+  test('takes a percentage of the base, as its computed value stays a percentage', () => {
+    expect(cssLimit('100%', 1280)).toBe(1280)
+    expect(cssLimit('50%', 360)).toBe(180)
+  })
+})
+
 describe('BackpexCombobox server search', () => {
   class FakeRoot {
     constructor (attributes) {

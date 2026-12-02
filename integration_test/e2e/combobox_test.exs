@@ -972,6 +972,62 @@ defmodule Backpex.E2E.ComboboxTest do
       end)
     end
 
+    test "is as wide as its longest label up to its maximum width, but never narrower than the control", %{conn: conn} do
+      # `[width of the popup, width of the control, whether the options fit the popup without scrolling sideways]`
+      widths = fn id ->
+        """
+        (() => {
+          const root = document.getElementById('#{id}')
+          const listbox = document.getElementById('#{id}-listbox')
+          const width = (element) => Math.round(element.getBoundingClientRect().width)
+          return [
+            width(document.getElementById('#{id}-popup')),
+            width(root.querySelector('[data-part=control]')),
+            listbox.scrollWidth <= listbox.clientWidth
+          ]
+        })()
+        """
+      end
+
+      conn
+      |> visit_fixture()
+      # The long labels wrap at the default maximum width `max-w-sm`.
+      |> open("long-labels")
+      |> evaluate(widths.("long-labels"), &assert(&1 == [384, 224, true]))
+      |> press(search("long-labels"), "Escape")
+      # `popup_class` replaces it, here with `max-w-xl`, which the longest label doesn't fill.
+      |> open("long-labels-wide")
+      |> evaluate(widths.("long-labels-wide"), fn [popup, control, fits] ->
+        assert popup > 384 and popup <= 576
+        assert control == 224
+        assert fits
+      end)
+      |> press(trigger("long-labels-wide"), "Escape")
+      # A control wider than the maximum width keeps a popup of its own width.
+      |> open("combobox_country")
+      |> evaluate(widths.("combobox_country"), fn [popup, control, fits] ->
+        assert control > 384
+        assert popup == control
+        assert fits
+      end)
+    end
+
+    test "keeps its width while a search changes the options", %{conn: conn} do
+      id = "long-labels"
+      width = "Math.round(document.getElementById('#{id}-popup').getBoundingClientRect().width)"
+
+      conn
+      |> visit_fixture()
+      |> open(id)
+      |> evaluate(width, &assert(&1 == 384))
+      |> type(search(id), "short")
+      |> assert_has("##{id}-listbox [data-part=option]", count: 1)
+      |> evaluate(width, &assert(&1 == 384))
+      |> type(search(id), "xyz")
+      |> assert_has("##{id}-popup [data-part=empty]")
+      |> evaluate(width, &assert(&1 == 384))
+    end
+
     @tag browser_context_opts: [viewport: %{width: 360, height: 640}]
     test "fits a mobile viewport", %{conn: conn} do
       id = "combobox_tags"
@@ -990,6 +1046,18 @@ defmodule Backpex.E2E.ComboboxTest do
       )
       |> click(option(id, "LiveView"))
       |> assert_state(id, values: ["LiveView"])
+      |> press(trigger(id), "Escape")
+      # Also a popup whose classes allow more than the viewport is wide.
+      |> open("long-labels-wide")
+      |> evaluate(
+        """
+        (() => {
+          const popup = document.getElementById('long-labels-wide-popup').getBoundingClientRect()
+          return [popup.left >= 0, popup.right <= document.documentElement.clientWidth]
+        })()
+        """,
+        &assert(&1 == [true, true])
+      )
       |> evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth", &assert/1)
     end
 

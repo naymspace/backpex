@@ -69,6 +69,18 @@ defmodule Backpex.HTML.Combobox do
   native select. `search_threshold` changes the number of options for one combobox, with `0` for a search input in
   any case, and `searchable={false}` leaves it out.
 
+  ## Size of the popup
+
+  The popup is as wide as its longest option, but at least as wide as the control and at most `max-w-sm`, so a long
+  label wraps instead of stretching the popup across the page. It is at most `max-h-80` high and scrolls its options.
+  `popup_class` replaces both limits, so give both:
+
+      <.combobox field={@form[:process]} options={@processes} popup_class="max-h-80 max-w-xl" />
+
+  In any case the popup stays inside the viewport, and a control wider than the maximum width keeps a popup of its own
+  width. While it is open, the popup keeps the width it has reached, so it does not jump when a search leaves only
+  short options.
+
   ## Server search
 
   By default the popup filters the rendered options in the browser (case and diacritics insensitive). With
@@ -278,7 +290,7 @@ defmodule Backpex.HTML.Combobox do
 
   attr :popup_class, :any,
     default: nil,
-    doc: "additional classes for the popup; they replace its default maximum height `max-h-80`"
+    doc: "additional classes for the popup; they replace its default maximum size `max-h-80 max-w-sm`"
 
   attr :translate_error_fun, :any, default: &Function.identity/1, doc: "a custom function to map form errors"
   attr :hide_errors, :boolean, default: false, doc: "if errors should be hidden"
@@ -512,7 +524,7 @@ defmodule Backpex.HTML.Combobox do
             "rounded-box border-base-300 bg-base-100 text-base-content fixed inset-auto m-0 flex-col overflow-hidden border p-0 shadow-lg open:flex",
             "origin-top-left scale-95 opacity-0 not-open:pointer-events-none open:scale-100 open:opacity-100 starting:open:scale-95 starting:open:opacity-0 data-[placement=top]:origin-bottom-left",
             "motion-safe:transition-[opacity,scale,display,overlay] motion-safe:transition-discrete motion-safe:duration-100 motion-safe:ease-in motion-safe:open:duration-150 motion-safe:open:ease-out",
-            @popup_class || "max-h-80"
+            @popup_class || "max-h-80 max-w-sm"
           ]}
         >
           <div :for={header <- @header} class="border-base-200 border-b p-2">{render_slot(header)}</div>

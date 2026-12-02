@@ -121,6 +121,12 @@ defmodule Backpex.Test.ComboboxLive do
 
   @long_tags Enum.map(1..30, &{"Item #{String.pad_leading(to_string(&1), 2, "0")}", "item-#{&1}"})
 
+  @long_labels [
+    {"Review of the supply contracts for the municipal utilities of the northern district", "contracts"},
+    {"Annual report on the maintenance of the medium voltage grid and its substations", "report"},
+    {"Short", "short"}
+  ]
+
   @impl Phoenix.LiveView
   def mount(_params, _session, socket) do
     socket
@@ -133,6 +139,7 @@ defmodule Backpex.Test.ComboboxLive do
       users: @users,
       languages: @languages,
       simple: @simple,
+      long_labels: @long_labels,
       restricted: @restricted,
       long_tags: @long_tags,
       all_tags: @all_tags,
@@ -407,6 +414,26 @@ defmodule Backpex.Test.ComboboxLive do
             size={size}
             clearable
             aria-label={"Size #{size}"}
+          />
+        </div>
+
+        <%!-- Narrow controls with long labels: the popup is wider than the control, up to its maximum width. --%>
+        <div id="popup-widths" class="grid w-56 gap-2">
+          <.combobox
+            id="long-labels"
+            name="long_labels"
+            value=""
+            options={@long_labels}
+            search_threshold={0}
+            aria-label="Long labels"
+          />
+          <.combobox
+            id="long-labels-wide"
+            name="long_labels_wide"
+            value=""
+            options={@long_labels}
+            popup_class="max-h-80 max-w-xl"
+            aria-label="Long labels in a wide popup"
           />
         </div>
 
