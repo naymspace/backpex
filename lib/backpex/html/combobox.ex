@@ -89,6 +89,10 @@ defmodule Backpex.HTML.Combobox do
   Pass the options of the current value in `selected_options`, as they may not be in the search results. A selected
   value that is in neither list is shown as is.
 
+  Screen readers don't notice options appearing and disappearing, so after a search, in the browser or on the server,
+  the popup announces what it found in a live region: `results_text` with the number of options, `no_results_text`,
+  or `loading_text` while the server is searching.
+
   ## Select all
 
   With `select_all`, the popup of a `multiple` combobox without `max` shows the number of selected values and two
@@ -145,7 +149,8 @@ defmodule Backpex.HTML.Combobox do
       end
 
   Pass the option of the current value in `selected_options`, so the combobox shows its label before the options are
-  there. While the event is pending, the root element has the `data-loading` attribute.
+  there. While the event is pending, the root element has the `data-loading` attribute, and a popup without options
+  shows `loading_text` instead of `no_results_text`.
 
   ## Form integration
 
@@ -236,6 +241,16 @@ defmodule Backpex.HTML.Combobox do
   attr :placeholder, :string, default: nil, doc: "shown when nothing is selected"
   attr :search_placeholder, :string, default: nil, doc: "placeholder and accessible name of the search input"
   attr :no_results_text, :string, default: nil, doc: "shown when no option matches, unless the `:empty` slot is given"
+
+  attr :loading_text, :string,
+    default: nil,
+    doc: "shown and announced while the options of `on_search` or `on_open` are loading"
+
+  attr :results_text, :string,
+    default: nil,
+    doc:
+      "announced to screen readers after a search; `%{number}` stands for the number of options, e.g. `Results: %{number}`"
+
   attr :clear_label, :string, default: nil, doc: "accessible name of the clear button"
   attr :select_all_label, :string, default: nil, doc: "text of the button that selects all options"
   attr :deselect_all_label, :string, default: nil, doc: "text of the button that deselects all options"
@@ -590,6 +605,34 @@ defmodule Backpex.HTML.Combobox do
               {@no_results_text}
             <% end %>
           </div>
+          <%!-- The hook shows it while the server loads the options and none is there yet. --%>
+          <div
+            :if={@on_search || @on_open}
+            data-part="loading"
+            hidden
+            class={["text-base-content/60 flex items-center gap-2 px-3 py-2", option_text_class(@size)]}
+          >
+            <span class="loading loading-spinner loading-xs shrink-0" aria-hidden="true"></span>
+            {@loading_text}
+          </div>
+          <%!--
+            Tells screen readers what a search found, as they don't notice options appearing and disappearing. The
+            hook writes one of the texts into it; `phx-update="ignore"` keeps a patch from removing the text, which
+            would announce it again when the hook puts it back.
+          --%>
+          <div
+            id={"#{@id}-status"}
+            data-part="status"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            phx-update="ignore"
+            data-results-text={@results_text}
+            data-empty-text={@no_results_text}
+            data-loading-text={@loading_text}
+            class="sr-only"
+          >
+          </div>
           <div :for={footer <- @footer} class="border-base-200 border-t p-2">{render_slot(footer)}</div>
         </div>
 
@@ -683,10 +726,22 @@ defmodule Backpex.HTML.Combobox do
     |> assign(:placeholder, assigns.placeholder || default_placeholder)
     |> assign(:search_placeholder, assigns.search_placeholder || Backpex.__("Search", live_resource))
     |> assign(:no_results_text, assigns.no_results_text || Backpex.__("No options found", live_resource))
+    |> assign_status_texts()
     |> assign(:clear_label, assigns.clear_label || Backpex.__("Clear selection", live_resource))
     |> assign(:select_all_label, assigns.select_all_label || Backpex.__("Select all", live_resource))
     |> assign(:deselect_all_label, assigns.deselect_all_label || Backpex.__("Deselect all", live_resource))
     |> assign(:selected_count_label, assigns.selected_count_label || Backpex.__("selected", live_resource))
+  end
+
+  # The texts of the loading state and of the live region. The translation of the results keeps the placeholder, which
+  # the hook replaces with the number of options. It is not `count`, which translators take for the plural.
+  defp assign_status_texts(assigns) do
+    live_resource = assigns.live_resource
+    results_text = assigns.results_text || Backpex.__({"Results: %{number}", %{number: "%{number}"}}, live_resource)
+
+    assigns
+    |> assign(:loading_text, assigns.loading_text || Backpex.__("Loading...", live_resource))
+    |> assign(:results_text, results_text)
   end
 
   # Selecting all contradicts a maximum, and a single select has nothing to select all of.

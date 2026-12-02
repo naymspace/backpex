@@ -383,6 +383,37 @@ defmodule Backpex.HTML.ComboboxTest do
       assert attribute(doc, "[data-part=search]", "autocomplete") == ["off"]
     end
 
+    test "has a live region with the texts the hook announces after a search" do
+      doc = render_combobox(options: ~w(a b))
+
+      assert attribute(doc, "#choice-popup #choice-status", "role") == ["status"]
+      assert attribute(doc, "#choice-status", "aria-live") == ["polite"]
+      # A patch must not remove the text the hook wrote.
+      assert attribute(doc, "#choice-status", "phx-update") == ["ignore"]
+      assert texts(doc, "#choice-status") == [""]
+      assert attribute(doc, "#choice-status", "data-results-text") == ["Results: %{number}"]
+      assert attribute(doc, "#choice-status", "data-empty-text") == ["No options found"]
+      assert attribute(doc, "#choice-status", "data-loading-text") == ["Loading..."]
+
+      doc =
+        render_combobox(options: [], results_text: "%{number} Treffer", loading_text: "Lädt", no_results_text: "Nichts")
+
+      assert attribute(doc, "#choice-status", "data-results-text") == ["%{number} Treffer"]
+      assert attribute(doc, "#choice-status", "data-empty-text") == ["Nichts"]
+      assert attribute(doc, "#choice-status", "data-loading-text") == ["Lädt"]
+    end
+
+    test "has a hidden loading state only when the server loads the options" do
+      for assigns <- [[on_search: "search"], [on_open: "load"]] do
+        doc = render_combobox([options: [], loading_text: "One moment"] ++ assigns)
+
+        assert texts(doc, "[data-part=loading]") == ["One moment"]
+        assert attribute(doc, "[data-part=loading]", "hidden") == [""]
+      end
+
+      assert count(render_combobox(options: []), "[data-part=loading]") == 0
+    end
+
     test "sets the data attributes of server search and of on_open only when they are used" do
       doc = render_combobox(options: [], on_search: "search", search_debounce: 50)
       assert attribute(doc, "#choice", "data-on-search") == ["search"]
