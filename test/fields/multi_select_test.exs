@@ -196,7 +196,7 @@ defmodule Backpex.Fields.MultiSelectTest do
 
   describe "not_found_text" do
     test "is the text the combobox shows when no option matches the search" do
-      document = mount(@options, [], %{}, %{not_found_text: "Nobody here"}) |> render()
+      document = mount(@options, [], %{}, %{not_found_text: "Nobody here", searchable_options: true}) |> render()
 
       # Hidden while there are options; the hook shows it when the search matches none.
       assert texts(document, "[data-part=empty][hidden]") == ["Nobody here"]
@@ -204,7 +204,9 @@ defmodule Backpex.Fields.MultiSelectTest do
     end
 
     test "defaults to Backpex's text" do
-      assert mount(@options, []) |> render() |> texts("[data-part=empty]") == ["No options found"]
+      document = mount(@options, [], %{}, %{searchable_options: true}) |> render()
+
+      assert texts(document, "[data-part=empty]") == ["No options found"]
     end
   end
 

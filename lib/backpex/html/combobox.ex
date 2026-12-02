@@ -349,6 +349,7 @@ defmodule Backpex.HTML.Combobox do
     |> assign(:select_all, select_all?(assigns))
     |> assign(:select_all_state, select_all_state(options, selected_values))
     |> assign(:show_search, show_search?(assigns, length(options)))
+    |> assign_announces()
     |> assign(:form, form)
     |> assign(:anchor_rest, rate_limit)
     |> assign(:root_rest, rest)
@@ -639,6 +640,7 @@ defmodule Backpex.HTML.Combobox do
             <% end %>
           </div>
           <div
+            :if={@announces or @entries == []}
             data-part="empty"
             hidden={@entries != []}
             class={["text-base-content/60 px-3 py-2", option_text_class(@size)]}
@@ -665,6 +667,7 @@ defmodule Backpex.HTML.Combobox do
             would announce it again when the hook puts it back.
           --%>
           <div
+            :if={@announces}
             id={"#{@id}-status"}
             data-part="status"
             role="status"
@@ -673,7 +676,7 @@ defmodule Backpex.HTML.Combobox do
             phx-update="ignore"
             data-results-text={@results_text}
             data-empty-text={@no_results_text}
-            data-loading-text={@loading_text}
+            data-loading-text={(@on_search || @on_open) && @loading_text}
             class="sr-only"
           >
           </div>
@@ -803,6 +806,13 @@ defmodule Backpex.HTML.Combobox do
       count when count == length(selectable) -> :all
       _count -> :some
     end
+  end
+
+  # Whether the popup has something to tell about its options: what a search found, or that the server loads them.
+  # Only then it has the live region, and the empty state while it has options: without a search and without the
+  # server loading them, only a combobox without options is empty.
+  defp assign_announces(assigns) do
+    assign(assigns, :announces, assigns.show_search or assigns.on_open != nil)
   end
 
   defp show_search?(%{searchable: false}, _count), do: false

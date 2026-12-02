@@ -411,7 +411,7 @@ defmodule Backpex.HTML.ComboboxTest do
     end
 
     test "has a live region with the texts the hook announces after a search" do
-      doc = render_combobox(options: ~w(a b))
+      doc = render_combobox(options: ~w(a b), search_threshold: 0, on_open: "load")
 
       assert attribute(doc, "#choice-popup #choice-status", "role") == ["status"]
       assert attribute(doc, "#choice-status", "aria-live") == ["polite"]
@@ -423,11 +423,35 @@ defmodule Backpex.HTML.ComboboxTest do
       assert attribute(doc, "#choice-status", "data-loading-text") == ["Loading..."]
 
       doc =
-        render_combobox(options: [], results_text: "%{number} Treffer", loading_text: "Lädt", no_results_text: "Nichts")
+        render_combobox(
+          options: [],
+          on_search: "search",
+          results_text: "%{number} Treffer",
+          loading_text: "Lädt",
+          no_results_text: "Nichts"
+        )
 
       assert attribute(doc, "#choice-status", "data-results-text") == ["%{number} Treffer"]
       assert attribute(doc, "#choice-status", "data-empty-text") == ["Nichts"]
       assert attribute(doc, "#choice-status", "data-loading-text") == ["Lädt"]
+
+      # A search in the browser never waits for the server.
+      assert attribute(render_combobox(options: ~w(a b), search_threshold: 0), "#choice-status", "data-loading-text") ==
+               []
+    end
+
+    test "has the live region and the empty state only with a search or options the server loads" do
+      parts = fn opts ->
+        doc = render_combobox(opts)
+        {count(doc, "[data-part=status]"), count(doc, "[data-part=empty]")}
+      end
+
+      assert parts.(options: ~w(a b)) == {0, 0}
+      assert parts.(options: ~w(a b), search_threshold: 0) == {1, 1}
+      assert parts.(options: ~w(a b), on_search: "search") == {1, 1}
+      assert parts.(options: ~w(a b), on_open: "load") == {1, 1}
+      # A combobox without options says so, but has nothing to announce.
+      assert parts.(options: []) == {0, 1}
     end
 
     test "has a hidden loading state only when the server loads the options" do
@@ -582,7 +606,7 @@ defmodule Backpex.HTML.ComboboxTest do
     end
 
     test "the empty state is hidden while there are options" do
-      assert attribute(render_combobox(options: ~w(a)), "[data-part=empty]", "hidden") == [""]
+      assert attribute(render_combobox(options: ~w(a), search_threshold: 0), "[data-part=empty]", "hidden") == [""]
       assert attribute(render_combobox(options: []), "[data-part=empty]", "hidden") == []
     end
   end

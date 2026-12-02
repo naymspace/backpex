@@ -91,8 +91,8 @@ defmodule Backpex.Integration.Options.RelationFieldOptionsTest do
       |> visit(~p"/admin/post-relation-options/new")
       |> assert_has("#has-many-tags [data-part=placeholder]:not([hidden])", text: "Pick some tags", exact: true)
       |> assert_has("#has-many-tags [role=option]", text: "Elixir", exact: true)
-      # The empty state is rendered hidden while there are options.
-      |> assert_has("#has-many-tags [data-part=empty][hidden]", text: "No tags match", exact: true)
+      # One tag is too few for a search input, so the empty state is only rendered once there is no option.
+      |> refute_has("#has-many-tags [data-part=empty]")
       |> search_tags("zzz")
       |> refute_has("#has-many-tags [role=option]")
       |> assert_has("#has-many-tags [data-part=empty]:not([hidden])", text: "No tags match", exact: true)
