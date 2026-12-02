@@ -95,6 +95,9 @@ config :phoenix_test,
     browser_pool_checkout_timeout: :infinity,
     # Firefox and WebKit often took longer than the default 2 seconds on CI to open a page or show an element.
     timeout: if(browser == :chromium, do: 2_000, else: 5_000),
+    # The first page of a browser takes much longer than the later ones: in WebKit on CI, the first test of each browser
+    # spent 1 to 4 seconds on opening its page and sometimes more than `timeout`, every later test less than 1 second.
+    browser_page_opts: [timeout: 15_000],
     trace: System.get_env("PW_TRACE", "false") in ~w(t true),
     trace_dir: "tmp/e2e/traces"
   ]
