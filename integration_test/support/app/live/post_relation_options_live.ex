@@ -1,7 +1,7 @@
 defmodule Backpex.Test.PostRelationOptionsLive do
   @moduledoc """
   A LiveResource of posts whose relation fields set the options that `Backpex.Test.PostLive` leaves at their defaults:
-  `display_field_form`, an ordering `options_query`, server search (`searchable_options: :server`) and `query_limit`
+  `display_field_form`, an ordering `options_query`, server search (`server_search`) and `query_limit`
   of an index editable `Backpex.Fields.BelongsTo` without a prompt, and
   `link_assocs`, `prompt` and `not_found_text` of `Backpex.Fields.HasMany`.
   Its resource action `Backpex.Test.ResourceActions.AssignAuthor` has a BelongsTo field.
@@ -40,8 +40,10 @@ defmodule Backpex.Test.PostRelationOptionsLive do
         display_field: :username,
         display_field_form: :first_name,
         options_query: fn query, _assigns -> order_by(query, [user], user.first_name) end,
-        searchable_options: :server,
+        server_search: true,
         query_limit: 2,
+        # The tests have fewer options than the default threshold of the search input.
+        searchable_options: true,
         index_editable: true,
         live_resource: Backpex.Test.UserLive
       },

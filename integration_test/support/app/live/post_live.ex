@@ -97,6 +97,8 @@ defmodule Backpex.Test.PostLive do
         label: "Tags",
         orderable: false,
         display_field: :name,
+        # The tests search a handful of tags, fewer than the default threshold for the search input.
+        searchable_options: true,
         live_resource: TagLive
       }
     ]

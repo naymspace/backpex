@@ -38,7 +38,9 @@ defmodule Backpex.Fields.BelongsToTest do
 
   describe "render_form/1 with server search" do
     test "searches the options on the server and shows the current value that is on no loaded page" do
-      document = render_form([searchable_options: :server, query_limit: 2], value: 3, selected_option: {"Carl", 3})
+      document =
+        render_form([server_search: true, query_limit: 2], value: 3, selected_option: {"Carl", 3}, options_count: 8)
+
       root = LazyHTML.query(document, "#change_category_id")
 
       assert LazyHTML.attribute(root, "data-on-search") == ["search"]
@@ -49,21 +51,38 @@ defmodule Backpex.Fields.BelongsToTest do
       assert document |> LazyHTML.query("#change_category_id-anchor") |> LazyHTML.attribute("value") == ["3"]
     end
 
+    # The combobox only knows the loaded page, so the threshold counts the options of the options query.
+    test "has a search input from eight options of the options query, or as searchable_options says" do
+      search? = fn options, options_count ->
+        options
+        |> Keyword.put(:server_search, true)
+        |> render_form(value: 1, options_count: options_count)
+        |> LazyHTML.query("#change_category_id-search")
+        |> Enum.any?()
+      end
+
+      refute search?.([], 7)
+      assert search?.([], 8)
+      assert search?.([searchable_options: true], 2)
+      refute search?.([searchable_options: false], 50)
+      assert search?.([searchable_options: 3], 3)
+    end
+
     # The options query leaves the value out, so the label comes from the related item loaded with the item.
     test "shows the label of a value that is no option" do
       item = %{category: %{id: 3, name: "Archived"}}
-      document = render_form([searchable_options: :server, query_limit: 2], value: 3, selected_option: nil, item: item)
+      document = render_form([server_search: true, query_limit: 2], value: 3, selected_option: nil, item: item)
 
       assert document |> LazyHTML.query("[data-part=value-label]") |> LazyHTML.text() == "Archived"
     end
 
     test "renders show more below the options while there are more options to load" do
-      refute [searchable_options: :server, query_limit: 2]
+      refute [server_search: true, query_limit: 2]
              |> render_form(show_more: false)
              |> show_more_button()
              |> Enum.any?()
 
-      button = [searchable_options: :server, query_limit: 2] |> render_form(show_more: true) |> show_more_button()
+      button = [server_search: true, query_limit: 2] |> render_form(show_more: true) |> show_more_button()
 
       assert LazyHTML.text(button) =~ "Show more"
       assert LazyHTML.attribute(button, "type") == ["button"]
@@ -72,14 +91,14 @@ defmodule Backpex.Fields.BelongsToTest do
 
     # A search replaces the options, but the default stays the first option of the options query.
     test "selects the first option of the options query without a prompt and a value" do
-      document = render_form([searchable_options: :server, query_limit: 2], value: nil, options: [{"Carl", 3}])
+      document = render_form([server_search: true, query_limit: 2], value: nil, options: [{"Carl", 3}])
 
       assert document |> LazyHTML.query("#change_category_id-anchor") |> LazyHTML.attribute("value") == ["1"]
       assert document |> LazyHTML.query("[data-part=value-label]") |> LazyHTML.text() == "Anna"
     end
 
     test "selects no option with a prompt and without a value" do
-      document = render_form([searchable_options: :server, query_limit: 2, prompt: "Choose a category"], value: nil)
+      document = render_form([server_search: true, query_limit: 2, prompt: "Choose a category"], value: nil)
 
       assert document |> LazyHTML.query("#change_category_id-anchor") |> LazyHTML.attribute("value") == [""]
       assert document |> LazyHTML.query("[data-part=placeholder]") |> LazyHTML.text() =~ "Choose a category"
@@ -107,7 +126,7 @@ defmodule Backpex.Fields.BelongsToTest do
     end
 
     test "has no search input with searchable_options: false" do
-      document = render_form([], value: 1, queryable: Category)
+      document = render_form([searchable_options: false], value: 1, queryable: Category)
 
       refute document |> LazyHTML.query("#change_category_id-search") |> Enum.any?()
     end
@@ -115,19 +134,19 @@ defmodule Backpex.Fields.BelongsToTest do
 
   describe "validate_config!/2" do
     test "refuses a query_limit without server search" do
-      for options <- [[query_limit: 5], [searchable_options: true, query_limit: 5]] do
-        assert_raise RuntimeError, ~r/`query_limit` only applies with `searchable_options: :server`/, fn ->
+      for options <- [[query_limit: 5], [server_search: false, query_limit: 5]] do
+        assert_raise RuntimeError, ~r/`query_limit` only applies with `server_search: true`/, fn ->
           field_options(options)
         end
       end
 
-      assert field_options(searchable_options: :server, query_limit: 5).query_limit == 5
+      assert field_options(server_search: true, query_limit: 5).query_limit == 5
     end
   end
 
   describe "render_index_form/1 with server search" do
     test "searches the options on the server and renders show more" do
-      field_options = field_options(searchable_options: :server, query_limit: 2, index_editable: true)
+      field_options = field_options(server_search: true, query_limit: 2, index_editable: true)
 
       assigns =
         [

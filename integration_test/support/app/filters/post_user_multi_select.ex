@@ -13,6 +13,10 @@ defmodule Backpex.Test.Filters.PostUserMultiSelect do
   @impl Select
   def prompt, do: "Select users ..."
 
+  # The tests search a handful of users, fewer than the default threshold for the search input.
+  @impl Select
+  def searchable, do: true
+
   @impl Select
   def options(_assigns) do
     query =

@@ -182,7 +182,7 @@ defmodule DemoWeb.PostLive do
         index_editable: true,
         searchable: true,
         # Searches the authors on the server and loads 5 at a time, as an app with many users would.
-        searchable_options: :server,
+        server_search: true,
         query_limit: 5,
         live_resource: UserLive
       },

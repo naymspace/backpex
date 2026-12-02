@@ -107,7 +107,7 @@ defmodule Backpex.Fields.OptionsQueryTest do
   describe "handle_search/3 and handle_show_more/2" do
     test "load the matching page and the next page with server search" do
       Process.put(:users, for(id <- 1..3, do: %User{id: id, name: "User #{id}"}))
-      socket = socket(%{searchable_options: :server, query_limit: 2})
+      socket = socket(%{server_search: true, query_limit: 2})
 
       socket = OptionsQuery.handle_search(socket, %{"query" => "user"}, fn _assigns -> @opts end)
 
@@ -123,14 +123,14 @@ defmodule Backpex.Fields.OptionsQueryTest do
 
     # A crafted client can send the events to any field.
     test "ignore the events without server search, a query or a limit" do
-      for field_options <- [%{searchable_options: true}, %{searchable_options: false}, %{}] do
+      for field_options <- [%{server_search: false}, %{searchable_options: true}, %{}] do
         socket = socket(field_options)
 
         assert OptionsQuery.handle_search(socket, %{"query" => "user"}, &flunk/1) == socket
         assert OptionsQuery.handle_show_more(socket, &flunk/1) == socket
       end
 
-      socket = socket(%{searchable_options: :server, query_limit: nil})
+      socket = socket(%{server_search: true, query_limit: nil})
 
       assert OptionsQuery.handle_search(socket, %{"query" => 1}, &flunk/1) == socket
       assert OptionsQuery.handle_show_more(socket, &flunk/1) == socket
@@ -156,17 +156,40 @@ defmodule Backpex.Fields.OptionsQueryTest do
     end
   end
 
+  describe "search_attrs/2 and count_for_search/3" do
+    test "count the options of the options query for the threshold of server search" do
+      assert OptionsQuery.search_attrs(%{server_search: true}, 8) == %{searchable: true}
+      assert OptionsQuery.search_attrs(%{server_search: true}, 7) == %{searchable: false}
+      assert OptionsQuery.search_attrs(%{server_search: true, searchable_options: 2}, 2) == %{searchable: true}
+      assert OptionsQuery.search_attrs(%{server_search: true, searchable_options: true}, nil) == %{searchable: true}
+
+      query = from(User)
+
+      assert OptionsQuery.count_for_search(query, %{server_search: true}, @opts) == 0
+      assert_received {:aggregate, _query}
+
+      assert OptionsQuery.count_for_search(query, %{server_search: true, searchable_options: true}, @opts) == nil
+      assert OptionsQuery.count_for_search(query, %{}, @opts) == nil
+      refute_received {:aggregate, _query}
+    end
+
+    test "leave the threshold to the combobox without server search" do
+      assert OptionsQuery.search_attrs(%{}, nil) == %{searchable: true, search_threshold: 8}
+      assert OptionsQuery.search_attrs(%{searchable_options: false}, 50) == %{searchable: false}
+    end
+  end
+
   describe "validate_search!/3" do
     test "refuses a query_limit without server search" do
       field = {:user, []}
 
-      assert OptionsQuery.validate_search!([searchable_options: :server, query_limit: 5], field, Live) ==
-               [searchable_options: :server, query_limit: 5]
+      assert OptionsQuery.validate_search!([server_search: true, query_limit: 5], field, Live) ==
+               [server_search: true, query_limit: 5]
 
-      assert OptionsQuery.validate_search!([searchable_options: true], field, Live) == [searchable_options: true]
+      assert OptionsQuery.validate_search!([server_search: false], field, Live) == [server_search: false]
 
       assert_raise RuntimeError, ~r/field "user" in "Elixir.Live".*`query_limit` only applies/s, fn ->
-        OptionsQuery.validate_search!([searchable_options: true, query_limit: 5], field, Live)
+        OptionsQuery.validate_search!([server_search: false, query_limit: 5], field, Live)
       end
     end
   end

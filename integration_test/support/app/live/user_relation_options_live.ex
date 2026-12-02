@@ -1,7 +1,7 @@
 defmodule Backpex.Test.UserRelationOptionsLive do
   @moduledoc """
   A LiveResource of users whose relation fields set the options that `Backpex.Test.UserLive` leaves at their defaults:
-  `display_field_form` and browser search (`searchable_options: true`) of `Backpex.Fields.HasMany`, and `sort_by`, an
+  `display_field_form` and browser search (`server_search: false`) of `Backpex.Fields.HasMany`, and `sort_by`, an
   `options_query` that only offers German addresses and server search with a `query_limit` of 2 of
   `Backpex.Fields.HasManyThrough`.
 
@@ -35,7 +35,7 @@ defmodule Backpex.Test.UserRelationOptionsLive do
         label: "Posts",
         display_field: :title,
         display_field_form: :body,
-        searchable_options: true,
+        server_search: false,
         live_resource: Backpex.Test.PostLive
       },
       addresses: %{
@@ -48,8 +48,10 @@ defmodule Backpex.Test.UserRelationOptionsLive do
         options_query: fn query, _assigns ->
           query |> where([address], address.country == :de) |> order_by([address], address.street)
         end,
-        searchable_options: :server,
+        server_search: true,
         query_limit: 2,
+        # The tests have fewer options than the default threshold of the search input.
+        searchable_options: true,
         pivot_fields: [
           type: %{
             module: Backpex.Fields.Select,

@@ -51,27 +51,34 @@ defmodule Backpex.Fields.HasMany do
       """,
       type: :string
     ],
-    searchable_options: [
+    server_search: [
       doc: """
-      How the multi select searches its options:
-
-        * `false` - it loads every option of the `options_query` and has no search input.
-        * `true` - it loads every option of the `options_query` and filters them in the browser.
-        * `:server` - it loads `query_limit` options at a time, searches them on the server by the `display_field`, or
-          the `select` expression of the field if it has one, and loads further options with "Show more". The pages follow the order of the
-          `options_query`, so give it an `order_by` for pages that neither overlap nor skip options.
+      Whether the multi select loads `query_limit` options at a time, searches them on the server by the
+      `display_field`, or the `select` expression of the field if it has one, and loads further options with "Show
+      more". Without it, the multi select loads every option of the `options_query` and filters them in the browser.
+      The pages follow the order of the `options_query`, so give it an `order_by` for pages that neither overlap nor
+      skip options.
       """,
-      type: {:or, [:boolean, {:in, [:server]}]},
-      default: :server
+      type: :boolean,
+      default: true
     ],
     query_limit: [
       doc: """
-      The number of options the multi select loads at a time with `searchable_options: :server`. Set it to `nil` to
-      load every option. Only applies with `searchable_options: :server`.
+      The number of options the multi select loads at a time with `server_search`. Set it to `nil` to load every
+      option. Only applies with `server_search: true`.
 
       The default value is `10`.
       """,
       type: {:or, [:pos_integer, nil]}
+    ],
+    searchable_options: [
+      doc: """
+      Whether the popup has a search input: `true`, `false`, or the number of options from which it has one. With
+      `server_search`, the number counts the options of the options query, not the loaded page. Defaults to 8, so a
+      short list has no search input.
+      """,
+      type: {:or, [:boolean, :non_neg_integer]},
+      default: 8
     ]
   ]
 
@@ -79,7 +86,7 @@ defmodule Backpex.Fields.HasMany do
   A field for handling a `has_many` or `many_to_many` relation.
 
   The form renders a `Backpex.HTML.Combobox.combobox/1`. By default it loads `query_limit` options at a time, searches
-  them on the server by the `display_field` and loads further options with "Show more", see `searchable_options`. The
+  them on the server by the `display_field` and loads further options with "Show more", see `server_search`. The
   admin selects and deselects options in the browser, and the selection reaches the server with the `phx-change` event
   of the form.
 
@@ -185,7 +192,7 @@ defmodule Backpex.Fields.HasMany do
           selected_options={@selected}
           multiple
           on_search={OptionsQuery.server_search?(@field_options) && "search"}
-          searchable={@field_options[:searchable_options] != false}
+          {OptionsQuery.search_attrs(@field_options, assigns[:options_count])}
           phx-target={@myself}
           readonly={@readonly}
           placeholder={@prompt}

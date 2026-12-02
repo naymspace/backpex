@@ -21,6 +21,9 @@ defmodule Backpex.Filters.MultiSelect do
         ]
       end
 
+  The popup has a search input from eight options. Implement `c:Backpex.Filters.Select.searchable/0` to change that:
+  `true` for a search input in any case, `false` for none, or the number of options from which the popup has one.
+
   > #### `use Backpex.Filters.MultiSelect` {: .info}
   >
   > When you `use Backpex.Filters.MultiSelect`, the `Backpex.Filters.MultiSelect` module will set `@behavior Backpex.Filters.Select`. In addition it will add a `render` and `render_form` function in order to display the corresponding filter.
@@ -66,11 +69,16 @@ defmodule Backpex.Filters.MultiSelect do
           assigns
           |> assign(:options, options(assigns))
           |> assign(:prompt, prompt())
+          |> assign(:searchable, searchable())
 
         MultiSelectFilter.render_form(assigns)
       end
 
-      defoverridable type: 1, changeset: 3, query: 4, render: 1, render_form: 1
+      # The filter has the behaviour of the select filter, which declares the callback.
+      @impl Backpex.Filters.Select
+      def searchable, do: Backpex.HTML.Combobox.default_search_threshold()
+
+      defoverridable type: 1, changeset: 3, query: 4, render: 1, render_form: 1, searchable: 0
     end
   end
 
@@ -92,7 +100,11 @@ defmodule Backpex.Filters.MultiSelect do
   attr :prompt, :string, required: true
   attr :errors, :list, default: []
   attr :label, :string, default: nil, doc: "the label of the filter, the accessible name of the combobox"
-  attr :searchable, :boolean, default: true, doc: "whether the popup has a search input"
+
+  attr :searchable, :any,
+    default: nil,
+    doc: "whether the popup has a search input: `true`, `false`, or the number of options from which it has one"
+
   attr :live_resource, :atom, default: nil
 
   def render_form(assigns) do
@@ -106,7 +118,7 @@ defmodule Backpex.Filters.MultiSelect do
       size="sm"
       class="mt-2"
       placeholder={to_string(@prompt)}
-      searchable={@searchable}
+      {Combobox.search_attrs(@searchable)}
       errors={@errors}
       live_resource={@live_resource}
       aria-label={@label || to_string(@prompt)}

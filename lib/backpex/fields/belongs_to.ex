@@ -32,23 +32,29 @@ defmodule Backpex.Fields.BelongsTo do
     ],
     searchable_options: [
       doc: """
-      How the select searches its options:
-
-        * `false` - it has no search input.
-        * `true` - it loads every option of the `options_query` and filters them in the browser.
-        * `:server` - it loads `query_limit` options at a time, searches them on the server and loads further options
-          with "Show more". Use it for a relation with many records, e.g. users. The search matches the
-          `display_field_form`, or the `select` expression of the field if it has one and no `display_field_form`, so
-          these have to be columns of the related schema or a `select` expression. The pages follow the order of the
-          `options_query`, so give it an `order_by` for pages that neither overlap nor skip options.
+      Whether the popup has a search input: `true`, `false`, or the number of options from which it has one. With
+      `server_search`, the number counts the options of the options query, not the loaded page. Defaults to 8, so a
+      short list has no search input.
       """,
-      type: {:or, [:boolean, {:in, [:server]}]},
+      type: {:or, [:boolean, :non_neg_integer]},
+      default: 8
+    ],
+    server_search: [
+      doc: """
+      Whether the select loads `query_limit` options at a time, searches them on the server and loads further options
+      with "Show more", instead of loading every option of the `options_query` and filtering them in the browser. Set
+      it for a relation with many records, e.g. users. The search matches the `display_field_form`, or the `select`
+      expression of the field if it has one and no `display_field_form`, so these have to be columns of the related
+      schema or a `select` expression. The pages follow the order of the `options_query`, so give it an `order_by` for pages that neither overlap nor
+      skip options.
+      """,
+      type: :boolean,
       default: false
     ],
     query_limit: [
       doc: """
-      The number of options the select loads at a time with `searchable_options: :server`. Set it to `nil` to load
-      every option. Only applies with `searchable_options: :server`.
+      The number of options the select loads at a time with `server_search`. Set it to `nil` to load every option.
+      Only applies with `server_search: true`.
 
       The default value is `10`.
       """,
@@ -72,9 +78,9 @@ defmodule Backpex.Fields.BelongsTo do
   Without a `prompt` the select has no empty state, like a native select: it selects its first option while the item
   has no value.
 
-  For a relation with many records, set `searchable_options: :server`: the select then loads `query_limit` options at
-  a time, searches them on the server and loads further options with "Show more". The current value is shown even if
-  it is on no loaded page.
+  For a relation with many records, set `server_search: true`: the select then loads `query_limit` options at a time,
+  searches them on the server and loads further options with "Show more". The current value is shown even if it is on
+  no loaded page.
 
   ## Field-specific options
 
@@ -92,7 +98,7 @@ defmodule Backpex.Fields.BelongsTo do
           label: "Username",
           display_field: :username,
           options_query: &where(&1, [user], user.role == :admin),
-          searchable_options: :server,
+          server_search: true,
           query_limit: 20,
           live_resource: DemoWeb.UserLive
         }
@@ -187,7 +193,7 @@ defmodule Backpex.Fields.BelongsTo do
           on_search={@on_search}
           placeholder={@prompt}
           clearable={@prompt != nil}
-          searchable={@searchable}
+          {@search_attrs}
           readonly={@readonly}
           translate_error_fun={Backpex.Field.translate_error_fun(@field_options, assigns)}
           help_text={Backpex.Field.help_text(@field_options, assigns)}
@@ -237,7 +243,7 @@ defmodule Backpex.Fields.BelongsTo do
 
   # Loads the options of each distinct options query once. With server search, the first page of the options and the
   # options of the values of the rows, as these may be on no loaded page.
-  defp index_form_options(options_queries, %{searchable_options: :server} = field_options, opts) do
+  defp index_form_options(options_queries, %{server_search: true} = field_options, opts) do
     limit = OptionsQuery.query_limit(field_options)
 
     pages =
@@ -246,7 +252,13 @@ defmodule Backpex.Fields.BelongsTo do
       |> Enum.group_by(fn {query, _value} -> query end, fn {_query, value} -> value end)
       |> Map.new(fn {query, values} ->
         {records, show_more} = OptionsQuery.page_records(query, [limit: limit], opts)
-        page = %{option_records: records, options: Enum.map(records, &OptionsQuery.to_option(&1, opts))}
+
+        page = %{
+          option_records: records,
+          options: Enum.map(records, &OptionsQuery.to_option(&1, opts)),
+          options_count: OptionsQuery.count_for_search(query, field_options, opts)
+        }
+
         values = values |> Enum.reject(&is_nil/1) |> Enum.uniq()
         value_options = if values == [], do: [], else: OptionsQuery.list(query, [ids: values], opts)
 
@@ -293,7 +305,7 @@ defmodule Backpex.Fields.BelongsTo do
           on_search={@on_search}
           placeholder={@prompt}
           clearable={@prompt != nil}
-          searchable={@searchable}
+          {@search_attrs}
           value={
             selected_value(
               if(@valid, do: @value && Map.get(@value, @related_key), else: @form[:value].value),
@@ -510,7 +522,7 @@ defmodule Backpex.Fields.BelongsTo do
 
   # With server search, the form and the index form keep a page of options, the search and the offset of the next page
   # in the assigns of the component. Without it, they load every option when they render.
-  defp assign_server_options(%{assigns: %{field_options: %{searchable_options: :server}}} = socket) do
+  defp assign_server_options(%{assigns: %{field_options: %{server_search: true}}} = socket) do
     case socket.assigns do
       %{type: :form} = assigns ->
         assign_form_options(socket, assigns.form[assigns.owner_key].value)
@@ -541,6 +553,7 @@ defmodule Backpex.Fields.BelongsTo do
         |> assign_new(:search_input, fn -> "" end)
         |> assign_options()
         |> assign_default_option()
+        |> assign(:options_count, OptionsQuery.count_for_search(query, socket.assigns.field_options, opts(socket)))
       end
 
     assign_selected_option(socket, value)
@@ -565,6 +578,7 @@ defmodule Backpex.Fields.BelongsTo do
       |> assign_new(:offset, fn -> 0 end)
       |> assign(:selected_option, page.selected_option)
       |> assign(:default_option, List.first(page.options))
+      |> assign(:options_count, page.options_count)
 
     if socket.assigns.search_input == "" and socket.assigns.offset == 0,
       do: assign(socket, Map.take(page, [:option_records, :options, :show_more])),
@@ -581,8 +595,16 @@ defmodule Backpex.Fields.BelongsTo do
     selected_option =
       find_option(options, Map.get(item, owner_key)) || fetch_option(query, Map.get(item, owner_key), opts)
 
-    %{option_records: records, options: options, show_more: show_more, selected_option: selected_option}
+    %{
+      option_records: records,
+      options: options,
+      show_more: show_more,
+      selected_option: selected_option,
+      options_count: OptionsQuery.count_for_search(query, field_options, opts)
+    }
   end
+
+  defp opts(socket), do: options_opts(socket.assigns)
 
   defp assign_options(socket), do: OptionsQuery.assign_page(socket, &options_opts/1)
 
@@ -626,7 +648,7 @@ defmodule Backpex.Fields.BelongsTo do
   end
 
   # The assigns of the select in the form: the options the component loaded with server search, else every option.
-  defp assign_form_select(%{field_options: %{searchable_options: :server}} = assigns) do
+  defp assign_form_select(%{field_options: %{server_search: true}} = assigns) do
     assign_search_select(assigns)
   end
 
@@ -636,7 +658,7 @@ defmodule Backpex.Fields.BelongsTo do
     assign_local_select(assigns, options)
   end
 
-  defp assign_index_form_select(%{field_options: %{searchable_options: :server}} = assigns) do
+  defp assign_index_form_select(%{field_options: %{server_search: true}} = assigns) do
     assign_search_select(assigns)
   end
 
@@ -657,7 +679,7 @@ defmodule Backpex.Fields.BelongsTo do
     |> assign(:selected_options, Enum.reject([assigns.selected_option, assigns.default_option], &is_nil/1))
     |> assign(:on_search, "search")
     |> assign(:search_target, assigns.myself)
-    |> assign(:searchable, true)
+    |> assign(:search_attrs, OptionsQuery.search_attrs(assigns.field_options, assigns[:options_count]))
   end
 
   defp assign_local_select(assigns, options) do
@@ -668,7 +690,7 @@ defmodule Backpex.Fields.BelongsTo do
     |> assign(:show_more, false)
     |> assign(:on_search, nil)
     |> assign(:search_target, nil)
-    |> assign(:searchable, assigns.field_options[:searchable_options] == true)
+    |> assign(:search_attrs, OptionsQuery.search_attrs(assigns.field_options, nil))
   end
 
   defp assign_link(assigns) do

@@ -125,6 +125,24 @@ defmodule Backpex.Fields.SelectTest do
       assert anchor_value(document) == [""]
     end
 
+    # `render_value/1` shows the label of such an option for an item without a value. The combobox raises on an option
+    # with an empty value, as its empty state is the prompt.
+    test "uses an option with an empty value as the prompt instead of an option" do
+      for empty <- [{"None", nil}, {"None", ""}, [key: "None", value: nil]] do
+        document = render_form([empty, {"A", "a"}, {"B", "b"}], nil)
+
+        assert attribute(document, "[role=option]", "data-value") == ["a", "b"]
+        assert texts(document, "[data-part=placeholder]:not([hidden])") == ["None"]
+        assert document |> LazyHTML.query("[data-part=clear]") |> Enum.count() == 1
+        assert attribute(document, "[role=option]", "aria-selected") == ["false", "false"]
+      end
+
+      # A prompt of the field wins over the label of the option.
+      document = render_form([{"None", nil}, {"A", "a"}], nil, prompt: "Choose a role")
+      assert texts(document, "[data-part=placeholder]") == ["Choose a role"]
+      assert attribute(document, "[role=option]", "data-value") == ["a"]
+    end
+
     test "takes the prompt from a function that receives the assigns" do
       document = render_form([A: "a"], nil, prompt: fn assigns -> "Choose a #{assigns.name}" end)
 
@@ -145,10 +163,15 @@ defmodule Backpex.Fields.SelectTest do
       assert [A: "a", B: "b"] |> render_form("b") |> anchor_value() == ["b"]
     end
 
-    test "has a search input only with searchable_options" do
+    test "has a search input from eight options, or as searchable_options says" do
+      many = Enum.map(1..8, &{"Option #{&1}", &1})
+
       refute [A: "a"] |> render_form("a") |> search_input?()
-      refute [A: "a"] |> render_form("a", searchable_options: false) |> search_input?()
+      assert many |> render_form(1) |> search_input?()
+      refute many |> render_form(1, searchable_options: false) |> search_input?()
       assert [A: "a"] |> render_form("a", searchable_options: true) |> search_input?()
+      assert [A: "a", B: "b"] |> render_form("a", searchable_options: 2) |> search_input?()
+      refute [A: "a", B: "b"] |> render_form("a", searchable_options: 3) |> search_input?()
     end
 
     test "a readonly field shows the value without a popup" do
@@ -176,8 +199,9 @@ defmodule Backpex.Fields.SelectTest do
       assert "not-hover:input-ghost" in String.split(class)
     end
 
-    test "has a search input only with searchable_options" do
+    test "has a search input from eight options, or as searchable_options says" do
       refute [A: "a"] |> render_index_form("a") |> search_input?()
+      assert 1..8 |> Enum.map(&{"Option #{&1}", &1}) |> render_index_form(1) |> search_input?()
       assert [A: "a"] |> render_index_form("a", searchable_options: true) |> search_input?()
     end
 

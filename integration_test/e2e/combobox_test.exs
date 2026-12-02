@@ -98,6 +98,15 @@ defmodule Backpex.E2E.ComboboxTest do
 
   defp assert_focus(conn, selector), do: assert_has(conn, "#{selector}:focus")
 
+  # Waits until the live region of the combobox, which is visually hidden, has the given text.
+  defp assert_status(conn, id, text) do
+    status = "document.getElementById('#{id}-status').textContent.trim()"
+
+    conn
+    |> evaluate(poll_js("#{status} === #{Phoenix.json_library().encode!(text)}"))
+    |> evaluate(status, &assert(&1 == text))
+  end
+
   describe "single selection" do
     test "selects with the mouse, sends phx-change for the field and shows errors only after the field was used",
          %{conn: conn} do
@@ -164,17 +173,22 @@ defmodule Backpex.E2E.ComboboxTest do
       |> visit_fixture()
       |> open("combobox_country")
       |> assert_focus(search("combobox_country"))
+      # Opening announces nothing; a search announces what it found.
+      |> assert_status("combobox_country", "")
       |> type(search("combobox_country"), "TURK")
       |> assert_has("##{"combobox_country"}-listbox [data-part=option]", count: 1)
+      |> assert_status("combobox_country", "Results: 1")
       |> assert_has(option("combobox_country", "tr"), text: "Türkiye")
       |> assert_has("#{option("combobox_country", "tr")}[data-active]")
       |> type(search("combobox_country"), "xyz")
       |> refute_has("#combobox_country-listbox [data-part=option]")
       |> assert_has("#combobox_country-popup [data-part=empty]", text: "No options found")
+      |> assert_status("combobox_country", "No options found")
       |> assert_has("#changes", text: "Changes: 0")
       |> last_change(&assert(&1 == nil))
       |> press(search("combobox_country"), "Escape")
       |> assert_closed("combobox_country")
+      |> assert_status("combobox_country", "")
       |> assert_focus(trigger("combobox_country"))
       |> open("combobox_country")
       |> assert_has(search("combobox_country"), value: "")
@@ -411,6 +425,56 @@ defmodule Backpex.E2E.ComboboxTest do
       |> assert_focus(deselect_all)
       |> assert_has("#changes", text: "Changes: 5")
       |> last_change(&assert(&1["combobox"]["all_tags"] == ""))
+    end
+
+    test "tells the page and the server when the popup opens and closes", %{conn: conn} do
+      id = "combobox_lazy_choice"
+
+      conn
+      |> visit_fixture()
+      |> evaluate("""
+      window.comboboxEvents = []
+      for (const type of ['combobox:opened', 'combobox:closed']) {
+        document.addEventListener(type, (event) => window.comboboxEvents.push([event.type, event.target.id]))
+      }
+      """)
+      # The popup opens without options. `on_open` asks the server for them, which answers after a moment. Until
+      # then the popup says that it is loading instead of that there are no options.
+      |> open(id)
+      |> assert_has("##{id}[data-loading]")
+      |> refute_has("##{id}-listbox [data-part=option]")
+      |> assert_has("##{id}-popup [data-part=loading]", text: "Loading...")
+      |> refute_has("##{id}-popup [data-part=empty]")
+      |> assert_status(id, "Loading...")
+      |> assert_has("##{id}-listbox [data-part=option]", count: 3)
+      |> refute_has("##{id}[data-loading]")
+      |> refute_has("##{id}-popup [data-part=loading]")
+      |> assert_status(id, "Results: 3")
+      |> assert_has("#lazy-loads", text: "1", exact: true)
+      |> assert_open(id)
+      |> click(option(id, "b"))
+      |> assert_closed(id)
+      |> assert_state(id, anchor: "b", label: "Option B")
+      # Every way of opening and closing counts: here the keyboard and Escape, then the commands.
+      |> press(trigger(id), "Enter")
+      |> assert_open(id)
+      |> assert_has("#lazy-loads", text: "2", exact: true)
+      |> press(trigger(id), "Escape")
+      |> assert_closed(id)
+      |> click("#open-tags")
+      |> assert_open("combobox_tags")
+      |> click("#close-tags")
+      |> assert_closed("combobox_tags")
+      |> evaluate("window.comboboxEvents", fn events ->
+        assert events == [
+                 ["combobox:opened", id],
+                 ["combobox:closed", id],
+                 ["combobox:opened", id],
+                 ["combobox:closed", id],
+                 ["combobox:opened", "combobox_tags"],
+                 ["combobox:closed", "combobox_tags"]
+               ]
+      end)
     end
 
     test "is controlled by commands and announces changes", %{conn: conn} do
@@ -674,9 +738,13 @@ defmodule Backpex.E2E.ComboboxTest do
       |> open(id)
       |> type(search(id), "slow")
       |> assert_has("##{id}[data-loading] ##{id}-listbox[aria-busy]")
+      |> assert_status(id, "Loading...")
+      # The options of the last result stay while the server searches, so the popup shows no loading state.
+      |> refute_has("##{id}-popup [data-part=loading]")
       |> assert_has("#component-query", text: "slow")
       |> refute_has("##{id}[data-loading]")
       |> refute_has("##{id}-listbox[aria-busy]")
+      |> assert_status(id, "No options found")
       |> select_all_text(search(id))
       |> type(search(id), "gu")
       |> assert_has("#component-query", text: "gu")

@@ -42,6 +42,10 @@ defmodule Backpex.HTML.Combobox do
   Each option is normalized to a map with `:label`, `:value` (both strings) and `:disabled`, merged with the extra keys
   of a keyword list or map option. Values are compared as strings, so `value={1}` selects the option with value `"1"`.
 
+  An option needs a value that is not empty: the empty value is how the form submits that nothing is selected, so an
+  option with the value `""` or `nil` raises. For an empty state, set `placeholder`, and `clearable` to get back to
+  it. This is the one difference to a select input, where an option with an empty value is the empty choice.
+
   ## Slots
 
     * `:option` renders the content of an option. It receives the normalized option map, so extra keys are available:
@@ -85,6 +89,10 @@ defmodule Backpex.HTML.Combobox do
   Pass the options of the current value in `selected_options`, as they may not be in the search results. A selected
   value that is in neither list is shown as is.
 
+  Screen readers don't notice options appearing and disappearing, so after a search, in the browser or on the server,
+  the popup announces what it found in a live region: `results_text` with the number of options, `no_results_text`,
+  or `loading_text` while the server is searching.
+
   ## Select all
 
   With `select_all`, the popup of a `multiple` combobox without `max` shows the number of selected values and two
@@ -117,7 +125,32 @@ defmodule Backpex.HTML.Combobox do
       </:header>
 
   After every change by the user the root dispatches a bubbling `combobox:change` event with the new value in
-  `event.detail.value`: a string, or a list of strings for `multiple`.
+  `event.detail.value`: a string, or a list of strings for `multiple`. It dispatches `combobox:opened` when the popup
+  has opened and `combobox:closed` when it has closed, whatever opened or closed it.
+
+  ## Loading the options when the popup opens
+
+  A page with many comboboxes, e.g. one in every row of a table, does not have to render the options of each of them.
+  With `on_open`, the combobox pushes an event to the server every time its popup opens, to `phx-target` when it is
+  set, and the server renders the options then:
+
+      <.combobox
+        id={"status-\#{@item.id}"}
+        name="status"
+        value={@item.status}
+        label="Status"
+        options={@status_options}
+        selected_options={[{@item.status_label, @item.status}]}
+        on_open="load_status_options"
+      />
+
+      def handle_event("load_status_options", %{"id" => _id}, socket) do
+        {:noreply, assign(socket, :status_options, status_options())}
+      end
+
+  Pass the option of the current value in `selected_options`, so the combobox shows its label before the options are
+  there. While the event is pending, the root element has the `data-loading` attribute, and a popup without options
+  shows `loading_text` instead of `no_results_text`.
 
   ## Form integration
 
@@ -191,6 +224,11 @@ defmodule Backpex.HTML.Combobox do
     doc: "hide the search input while there are fewer options than this; ignored with `on_search`"
 
   attr :on_search, :string, default: nil, doc: "event pushed with the query instead of filtering in the browser"
+
+  attr :on_open, :string,
+    default: nil,
+    doc: "event pushed when the popup opens, e.g. to load the options only then, see the module documentation"
+
   attr :search_debounce, :integer, default: 300, doc: "milliseconds before `on_search` is pushed"
 
   attr :clearable, :boolean, default: false, doc: "whether a button clears the selection"
@@ -203,6 +241,16 @@ defmodule Backpex.HTML.Combobox do
   attr :placeholder, :string, default: nil, doc: "shown when nothing is selected"
   attr :search_placeholder, :string, default: nil, doc: "placeholder and accessible name of the search input"
   attr :no_results_text, :string, default: nil, doc: "shown when no option matches, unless the `:empty` slot is given"
+
+  attr :loading_text, :string,
+    default: nil,
+    doc: "shown and announced while the options of `on_search` or `on_open` are loading"
+
+  attr :results_text, :string,
+    default: nil,
+    doc:
+      "announced to screen readers after a search; `%{number}` stands for the number of options, e.g. `Results: %{number}`"
+
   attr :clear_label, :string, default: nil, doc: "accessible name of the clear button"
   attr :select_all_label, :string, default: nil, doc: "text of the button that selects all options"
   attr :deselect_all_label, :string, default: nil, doc: "text of the button that deselects all options"
@@ -290,6 +338,18 @@ defmodule Backpex.HTML.Combobox do
     |> render_combobox()
   end
 
+  @doc false
+  # Backpex fields and filters take one setting for the search input: `true`, `false`, or the number of options from
+  # which the popup has one. Returns the matching attributes of the combobox.
+  def search_attrs(nil), do: search_attrs(default_search_threshold())
+  def search_attrs(true), do: %{searchable: true, search_threshold: 0}
+  def search_attrs(false), do: %{searchable: false}
+  def search_attrs(threshold) when is_integer(threshold), do: %{searchable: true, search_threshold: threshold}
+
+  @doc false
+  # A search input pays off when the list is too long to scan.
+  def default_search_threshold, do: 8
+
   defp render_combobox(assigns) do
     ~H"""
     <div class={["fieldset py-0", @class]}>
@@ -306,6 +366,7 @@ defmodule Backpex.HTML.Combobox do
         data-max={@multiple && @max}
         data-on-search={@on_search}
         data-search-debounce={@on_search && @search_debounce}
+        data-on-open={@on_open}
         data-default-value={@interactive && Phoenix.json_library().encode!(@selected_values)}
         class="group/combobox relative isolate min-w-0"
         {@root_rest}
@@ -556,6 +617,34 @@ defmodule Backpex.HTML.Combobox do
               {@no_results_text}
             <% end %>
           </div>
+          <%!-- The hook shows it while the server loads the options and none is there yet. --%>
+          <div
+            :if={@on_search || @on_open}
+            data-part="loading"
+            hidden
+            class={["text-base-content/60 flex items-center gap-2 px-3 py-2", option_text_class(@size)]}
+          >
+            <span class="loading loading-spinner loading-xs shrink-0" aria-hidden="true"></span>
+            {@loading_text}
+          </div>
+          <%!--
+            Tells screen readers what a search found, as they don't notice options appearing and disappearing. The
+            hook writes one of the texts into it; `phx-update="ignore"` keeps a patch from removing the text, which
+            would announce it again when the hook puts it back.
+          --%>
+          <div
+            id={"#{@id}-status"}
+            data-part="status"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            phx-update="ignore"
+            data-results-text={@results_text}
+            data-empty-text={@no_results_text}
+            data-loading-text={@loading_text}
+            class="sr-only"
+          >
+          </div>
           <div :for={footer <- @footer} class="border-base-200 border-t p-2">{render_slot(footer)}</div>
         </div>
 
@@ -649,10 +738,22 @@ defmodule Backpex.HTML.Combobox do
     |> assign(:placeholder, assigns.placeholder || default_placeholder)
     |> assign(:search_placeholder, assigns.search_placeholder || Backpex.__("Search", live_resource))
     |> assign(:no_results_text, assigns.no_results_text || Backpex.__("No options found", live_resource))
+    |> assign_status_texts()
     |> assign(:clear_label, assigns.clear_label || Backpex.__("Clear selection", live_resource))
     |> assign(:select_all_label, assigns.select_all_label || Backpex.__("Select all", live_resource))
     |> assign(:deselect_all_label, assigns.deselect_all_label || Backpex.__("Deselect all", live_resource))
     |> assign(:selected_count_label, assigns.selected_count_label || Backpex.__("selected", live_resource))
+  end
+
+  # The texts of the loading state and of the live region. The translation of the results keeps the placeholder, which
+  # the hook replaces with the number of options. It is not `count`, which translators take for the plural.
+  defp assign_status_texts(assigns) do
+    live_resource = assigns.live_resource
+    results_text = assigns.results_text || Backpex.__({"Results: %{number}", %{number: "%{number}"}}, live_resource)
+
+    assigns
+    |> assign(:loading_text, assigns.loading_text || Backpex.__("Loading...", live_resource))
+    |> assign(:results_text, results_text)
   end
 
   # Selecting all contradicts a maximum, and a single select has nothing to select all of.
@@ -814,17 +915,31 @@ defmodule Backpex.HTML.Combobox do
     option
     |> Map.delete(:key)
     |> Map.merge(%{label: stringify(label), value: stringify(value), disabled: Map.get(option, :disabled) == true})
+    |> validate_value!(option)
   end
 
-  defp normalize_option({label, value}), do: %{label: stringify(label), value: stringify(value), disabled: false}
+  defp normalize_option({label, value} = option) do
+    validate_value!(%{label: stringify(label), value: stringify(value), disabled: false}, option)
+  end
 
   defp normalize_option(option) when is_binary(option) or is_atom(option) or is_number(option) do
-    %{label: stringify(option), value: stringify(option), disabled: false}
+    validate_value!(%{label: stringify(option), value: stringify(option), disabled: false}, option)
   end
 
   defp normalize_option(option) do
     raise ArgumentError, "invalid combobox option #{inspect(option)}"
   end
+
+  # The empty value is how the form submits that nothing is selected, so an option with it could never be selected:
+  # the combobox would show the placeholder instead of its label.
+  defp validate_value!(%{value: ""}, option) do
+    raise ArgumentError,
+          "combobox option #{inspect(option)} has an empty value, which means that nothing is selected. " <>
+            "Remove the option and use `placeholder` with `clearable` for the empty state " <>
+            "(the `prompt` of Backpex fields and filters)"
+  end
+
+  defp validate_value!(normalized, _option), do: normalized
 
   defp stringify(nil), do: ""
   defp stringify(value), do: to_string(value)

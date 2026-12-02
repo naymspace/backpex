@@ -20,19 +20,19 @@ defmodule Backpex.Fields.MultiSelect do
     ],
     searchable_options: [
       doc: """
-      Whether the multi select has a search input that filters the options in the browser. The options are
-      predefined, so there is no server search.
+      Whether the popup has a search input that filters the options: `true`, `false`, or the number of options from
+      which it has one. Defaults to 8, so a short list has no search input.
       """,
-      type: :boolean,
-      default: true
+      type: {:or, [:boolean, :non_neg_integer]},
+      default: 8
     ]
   ]
 
   @moduledoc """
   A field for handling a multi select with predefined options.
 
-  The form renders a `Backpex.HTML.Combobox.combobox/1` with a search input (see `searchable_options`) and buttons to
-  select and deselect all options. The admin selects and deselects options in the browser, and the selection reaches the server with the
+  The form renders a `Backpex.HTML.Combobox.combobox/1` with a search input and buttons to select and deselect all
+  options. The admin selects and deselects options in the browser, and the selection reaches the server with the
   `phx-change` event of the form.
 
   This field can not be searchable.
@@ -173,7 +173,7 @@ defmodule Backpex.Fields.MultiSelect do
           options={@options}
           multiple
           select_all
-          searchable={@field_options[:searchable_options] != false}
+          {Combobox.search_attrs(@field_options[:searchable_options])}
           readonly={@readonly}
           placeholder={@prompt}
           no_results_text={@not_found_text}

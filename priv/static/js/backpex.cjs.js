@@ -1522,6 +1522,7 @@ var combobox_default = {
     this.searchTimer = null;
     this.searchSeq = 0;
     this.searchPending = false;
+    this.announces = false;
     this.lastPushedQuery = "";
     this.closeOnFocusMove = false;
     this.openController = null;
@@ -1801,6 +1802,8 @@ var combobox_default = {
     this.startPositioning().then(() => {
       if (this.isOpen) this.activeOption()?.scrollIntoView({ block: "nearest" });
     });
+    if (this.el.dataset.onOpen) this.pushToServer(this.el.dataset.onOpen, { id: this.el.id });
+    this.el.dispatchEvent(new window.CustomEvent("combobox:opened", { bubbles: true }));
   },
   close({ focus = false } = {}) {
     if (!this.isOpen) return;
@@ -1816,7 +1819,10 @@ var combobox_default = {
     clearTimeout(this.typeaheadTimer);
     this.setActive(null);
     this.resetQuery();
+    this.announces = false;
+    this.syncStatus(0);
     this.syncOpenState();
+    this.el.dispatchEvent(new window.CustomEvent("combobox:closed", { bubbles: true }));
   },
   toggle() {
     if (this.isOpen) this.close({ focus: true });
@@ -1932,12 +1938,33 @@ var combobox_default = {
     for (const group of this.el.querySelectorAll('[data-part="group"]')) {
       group.hidden = !Array.from(group.querySelectorAll('[data-part="option"]')).some((option) => !option.hidden);
     }
+    const count = this.options().filter((option) => this.isVisible(option)).length;
+    const loading = this.searchPending && count === 0;
     const empty = this.part("empty");
-    if (empty) empty.hidden = this.options().some((option) => this.isVisible(option));
+    if (empty) empty.hidden = loading || count > 0;
+    const loadingPart = this.part("loading");
+    if (loadingPart) loadingPart.hidden = !loading;
+    this.syncStatus(count);
     this.syncSelectAll(this.selectedValues());
+  },
+  // Tells screen readers what a search found: they don't notice options
+  // appearing and disappearing. Only once the user searched or the server was
+  // asked for options, so that opening the popup stays quiet. The texts are
+  // rendered by the server.
+  syncStatus(count) {
+    const status = this.part("status");
+    if (!status) return;
+    let text = "";
+    if (this.isOpen && this.announces) {
+      if (this.searchPending) text = status.dataset.loadingText;
+      else if (count === 0) text = status.dataset.emptyText;
+      else text = status.dataset.resultsText.replace("%{number}", String(count));
+    }
+    if (status.textContent.trim() !== text) status.textContent = text;
   },
   search(query) {
     this.query = query;
+    this.announces = true;
     if (this.isServerSearch()) {
       clearTimeout(this.searchTimer);
       const debounce = parseInt(this.el.dataset.searchDebounce, 10);
@@ -1948,11 +1975,15 @@ var combobox_default = {
     this.setActive(this.firstNavigableValue());
   },
   pushSearch(query) {
-    const seq = ++this.searchSeq;
     this.lastPushedQuery = query;
+    this.pushToServer(this.el.dataset.onSearch, { query, id: this.el.id });
+  },
+  // Pushes an event to the LiveView, or to `phx-target`, and shows the loading
+  // state until the server replied.
+  pushToServer(event, payload) {
+    const seq = ++this.searchSeq;
+    this.announces = true;
     this.setSearchPending(true);
-    const event = this.el.dataset.onSearch;
-    const payload = { query, id: this.el.id };
     const target = this.el.getAttribute("phx-target");
     const result = target ? this.pushEventTo(target, event, payload) : this.pushEvent(event, payload);
     const done = () => {
@@ -1965,6 +1996,7 @@ var combobox_default = {
     this.searchPending = pending;
     this.el.toggleAttribute("data-loading", pending);
     this.part("listbox")?.toggleAttribute("aria-busy", pending);
+    if (this.isOpen) this.filterOptions();
   },
   resetQuery() {
     clearTimeout(this.searchTimer);

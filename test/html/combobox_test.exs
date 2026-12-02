@@ -109,6 +109,28 @@ defmodule Backpex.HTML.ComboboxTest do
       assert_raise ArgumentError, ~r/invalid combobox option/, fn -> render_combobox(options: [{"a", "b", "c"}]) end
     end
 
+    test "raises on an option with an empty value, which means that nothing is selected" do
+      empty_options = [
+        {"All", ""},
+        {"None", nil},
+        [key: "None", value: nil],
+        %{label: "None", value: ""},
+        "",
+        nil,
+        {"Group", [{"None", ""}]}
+      ]
+
+      for option <- empty_options do
+        assert_raise ArgumentError, ~r/has an empty value.*`placeholder` with `clearable`/s, fn ->
+          render_combobox(options: [{"A", "a"}, option])
+        end
+      end
+
+      assert_raise ArgumentError, ~r/\{"None", nil\} has an empty value/, fn ->
+        render_combobox(options: [{"A", "a"}], selected_options: [{"None", nil}])
+      end
+    end
+
     test "passes the normalized option with its extra keys to the option slot" do
       assigns = %{users: [%{label: "Ada", value: 1, email: "ada@example.com"}]}
 
@@ -361,16 +383,62 @@ defmodule Backpex.HTML.ComboboxTest do
       assert attribute(doc, "[data-part=search]", "autocomplete") == ["off"]
     end
 
-    test "sets the data attributes of server search only when it is used" do
+    test "has a live region with the texts the hook announces after a search" do
+      doc = render_combobox(options: ~w(a b))
+
+      assert attribute(doc, "#choice-popup #choice-status", "role") == ["status"]
+      assert attribute(doc, "#choice-status", "aria-live") == ["polite"]
+      # A patch must not remove the text the hook wrote.
+      assert attribute(doc, "#choice-status", "phx-update") == ["ignore"]
+      assert texts(doc, "#choice-status") == [""]
+      assert attribute(doc, "#choice-status", "data-results-text") == ["Results: %{number}"]
+      assert attribute(doc, "#choice-status", "data-empty-text") == ["No options found"]
+      assert attribute(doc, "#choice-status", "data-loading-text") == ["Loading..."]
+
+      doc =
+        render_combobox(options: [], results_text: "%{number} Treffer", loading_text: "Lädt", no_results_text: "Nichts")
+
+      assert attribute(doc, "#choice-status", "data-results-text") == ["%{number} Treffer"]
+      assert attribute(doc, "#choice-status", "data-empty-text") == ["Nichts"]
+      assert attribute(doc, "#choice-status", "data-loading-text") == ["Lädt"]
+    end
+
+    test "has a hidden loading state only when the server loads the options" do
+      for assigns <- [[on_search: "search"], [on_open: "load"]] do
+        doc = render_combobox([options: [], loading_text: "One moment"] ++ assigns)
+
+        assert texts(doc, "[data-part=loading]") == ["One moment"]
+        assert attribute(doc, "[data-part=loading]", "hidden") == [""]
+      end
+
+      assert count(render_combobox(options: []), "[data-part=loading]") == 0
+    end
+
+    test "sets the data attributes of server search and of on_open only when they are used" do
       doc = render_combobox(options: [], on_search: "search", search_debounce: 50)
       assert attribute(doc, "#choice", "data-on-search") == ["search"]
       assert attribute(doc, "#choice", "data-search-debounce") == ["50"]
 
+      doc = render_combobox(options: [], on_open: "load")
+      assert attribute(doc, "#choice", "data-on-open") == ["load"]
+
       doc = render_combobox(options: [])
+      assert attribute(doc, "#choice", "data-on-open") == []
       assert attribute(doc, "#choice", "data-on-search") == []
       assert attribute(doc, "#choice", "data-search-debounce") == []
       assert attribute(doc, "#choice", "data-multiple") == []
       assert attribute(doc, "#choice", "data-max") == []
+    end
+  end
+
+  # Backpex fields and filters take one setting for the search input.
+  describe "search_attrs/1" do
+    test "turns true, false or a number of options into the attributes of the combobox" do
+      assert Combobox.search_attrs(true) == %{searchable: true, search_threshold: 0}
+      assert Combobox.search_attrs(false) == %{searchable: false}
+      assert Combobox.search_attrs(3) == %{searchable: true, search_threshold: 3}
+      assert Combobox.search_attrs(nil) == %{searchable: true, search_threshold: Combobox.default_search_threshold()}
+      assert Combobox.default_search_threshold() == 8
     end
   end
 

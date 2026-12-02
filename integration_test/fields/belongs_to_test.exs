@@ -292,7 +292,7 @@ defmodule Backpex.Integration.Fields.BelongsToTest do
     test "searches by the select expression of the field", %{users: [anna | _users]} do
       anna = anna |> Ecto.Changeset.change(last_name: "Smith") |> Repo.update!()
       {name, field_options} = Enum.find(PostLive.fields(), &(elem(&1, 0) == :user))
-      field_options = Map.merge(field_options, %{searchable_options: :server, query_limit: 2})
+      field_options = Map.merge(field_options, %{server_search: true, query_limit: 2})
 
       assigns = %{
         type: :form,

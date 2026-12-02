@@ -170,17 +170,36 @@ defmodule Backpex.Fields.HasManyTest do
       assert document |> LazyHTML.query(~s|input[name="change[tags][]"]|) |> LazyHTML.attribute("value") == ["3"]
     end
 
-    test "filters the options in the browser with searchable_options: true and has no search with false" do
+    test "loads every option and filters them in the browser without server search" do
       field_options = %{module: HasMany, label: "Tags", display_field: :id, live_resource: TagLive}
 
-      document = render_tags_form(field_options: Map.put(field_options, :searchable_options, true))
+      document =
+        render_tags_form(field_options: Map.merge(field_options, %{server_search: false, searchable_options: 0}))
 
       assert document |> LazyHTML.query("#change_tags") |> LazyHTML.attribute("data-on-search") == []
       assert document |> LazyHTML.query("#change_tags-search") |> Enum.any?()
+    end
 
-      document = render_tags_form(field_options: Map.put(field_options, :searchable_options, false))
+    test "has a search input from eight options of the options query, or as searchable_options says" do
+      search? = fn options_count, field_options ->
+        field_options =
+          Map.merge(
+            %{module: HasMany, label: "Tags", display_field: :id, live_resource: TagLive, server_search: true},
+            field_options
+          )
 
-      refute document |> LazyHTML.query("#change_tags-search") |> Enum.any?()
+        [options_count: options_count, field_options: field_options]
+        |> render_tags_form()
+        |> LazyHTML.query("#change_tags-search")
+        |> Enum.any?()
+      end
+
+      # The page of loaded options has two options; the count is the one of the whole options query.
+      refute search?.(7, %{})
+      assert search?.(8, %{})
+      assert search?.(2, %{searchable_options: true})
+      refute search?.(50, %{searchable_options: false})
+      assert search?.(3, %{searchable_options: 3})
     end
 
     test "renders show more below the options while there are more options to load" do
@@ -204,7 +223,7 @@ defmodule Backpex.Fields.HasManyTest do
             label: "Tags",
             display_field: :id,
             live_resource: TagLive,
-            searchable_options: :server
+            server_search: true
           },
           form: Phoenix.Component.to_form(%{}, as: :change),
           live_resource: PostLive,

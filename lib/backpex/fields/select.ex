@@ -12,11 +12,11 @@ defmodule Backpex.Fields.Select do
     ],
     searchable_options: [
       doc: """
-      Whether the select has a search input that filters the options in the browser. The options are predefined, so
-      there is no server search.
+      Whether the popup has a search input that filters the options: `true`, `false`, or the number of options from
+      which it has one. Defaults to 8, so a short list has no search input.
       """,
-      type: :boolean,
-      default: false
+      type: {:or, [:boolean, :non_neg_integer]},
+      default: 8
     ],
     debounce: [
       doc: "Timeout value (in milliseconds), \"blur\" or function that receives the assigns.",
@@ -34,6 +34,9 @@ defmodule Backpex.Fields.Select do
   The form and the index form render a `Backpex.HTML.Combobox.combobox/1`. The `prompt` is shown while no option is
   selected, and a field with a `prompt` has a button that clears the selection. Without a `prompt` the select has no
   empty state, like a native select: it selects its first option while the item has no value.
+
+  An option with an empty value (`nil` or `""`) names the empty state: the index and the show view display its label
+  for an item without a value, and the form uses it as the `prompt` unless one is set.
 
   ## Field-specific options
 
@@ -74,13 +77,13 @@ defmodule Backpex.Fields.Select do
 
   @impl Backpex.Field
   def render_form(assigns) do
-    options = get_options(assigns)
+    {empty_label, options} = assigns |> get_options() |> split_empty_option()
 
     assigns =
       assigns
       |> assign(:options, options)
       |> assign(:label_id, "#{assigns.form[assigns.name].id}-label")
-      |> assign_prompt(assigns.field_options)
+      |> assign_prompt(assigns.field_options, empty_label)
 
     ~H"""
     <div>
@@ -94,7 +97,7 @@ defmodule Backpex.Fields.Select do
           options={@options}
           placeholder={@prompt}
           clearable={@prompt != nil}
-          searchable={@field_options[:searchable_options] == true}
+          {Combobox.search_attrs(@field_options[:searchable_options])}
           readonly={@readonly}
           translate_error_fun={Backpex.Field.translate_error_fun(@field_options, assigns)}
           help_text={Backpex.Field.help_text(@field_options, assigns)}
@@ -110,13 +113,13 @@ defmodule Backpex.Fields.Select do
 
   @impl Backpex.Field
   def render_index_form(assigns) do
-    options = get_options(assigns)
+    {empty_label, options} = assigns |> get_options() |> split_empty_option()
 
     assigns =
       assigns
       |> assign(:options, options)
       |> Backpex.Field.assign_index_form()
-      |> assign_prompt(assigns.field_options)
+      |> assign_prompt(assigns.field_options, empty_label)
 
     ~H"""
     <div>
@@ -128,7 +131,7 @@ defmodule Backpex.Fields.Select do
           options={@options}
           placeholder={@prompt}
           clearable={@prompt != nil}
-          searchable={@field_options[:searchable_options] == true}
+          {Combobox.search_attrs(@field_options[:searchable_options])}
           size="sm"
           class="min-w-max"
           input_class={[
@@ -180,16 +183,37 @@ defmodule Backpex.Fields.Select do
     end)
   end
 
-  defp assign_prompt(assigns, field_options) do
+  defp assign_prompt(assigns, field_options, empty_label) do
     prompt =
       case Map.get(field_options, :prompt) do
-        nil -> nil
+        nil -> empty_label
         prompt when is_function(prompt) -> prompt.(assigns)
         prompt -> prompt
       end
 
     assign(assigns, :prompt, prompt)
   end
+
+  # An option with an empty value was the empty choice of a native select, and `render_value/1` shows its label for an
+  # item without a value. The combobox has no such option, as its empty state is the prompt: the option is taken out
+  # of the options, and its label is the prompt of a field without one. Returns `{label | nil, options}`.
+  defp split_empty_option(options) do
+    {empty, options} = Enum.split_with(options, &empty_option?/1)
+
+    label =
+      case empty do
+        [{label, _value} | _rest] -> label
+        [option | _rest] -> Keyword.fetch!(option, :key)
+        [] -> nil
+      end
+
+    {label, options}
+  end
+
+  defp empty_option?({:hr, nil}), do: false
+  defp empty_option?({_label, value}), do: value in [nil, ""]
+  defp empty_option?(option) when is_list(option), do: Keyword.get(option, :value) in [nil, ""]
+  defp empty_option?(_option), do: false
 
   defp get_options(assigns) do
     case Map.get(assigns.field_options, :options) do

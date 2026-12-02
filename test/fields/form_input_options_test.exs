@@ -126,11 +126,11 @@ defmodule Backpex.Fields.FormInputOptionsTest do
   end
 
   describe "searchable_options" do
-    # {field module, field name, required field options, extra assigns, whether it searches by default}
+    # {field module, field name, required field options, extra assigns, whether its one option has a search by default}
     for {module, name, required_options, extra_assigns, default} <- [
           {Fields.BelongsTo, :category, [display_field: :name], @belongs_to_assigns, false},
           {Fields.Select, :value, [options: [A: "a"]], [], false},
-          {Fields.MultiSelect, :value, [options: [A: "a"]], @multi_select_assigns, true}
+          {Fields.MultiSelect, :value, [options: [A: "a"]], @multi_select_assigns, false}
         ] do
       @module module
       @name name

@@ -152,6 +152,10 @@ msgid "Items per page"
 msgstr ""
 
 #, elixir-autogen, elixir-format
+msgid "Loading..."
+msgstr ""
+
+#, elixir-autogen, elixir-format
 msgid "Main navigation"
 msgstr ""
 
@@ -193,6 +197,10 @@ msgstr ""
 
 #, elixir-autogen, elixir-format
 msgid "remove the files that can't be uploaded"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Results: %{number}"
 msgstr ""
 
 #, elixir-autogen, elixir-format
