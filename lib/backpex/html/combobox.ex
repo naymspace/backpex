@@ -121,7 +121,31 @@ defmodule Backpex.HTML.Combobox do
       </:header>
 
   After every change by the user the root dispatches a bubbling `combobox:change` event with the new value in
-  `event.detail.value`: a string, or a list of strings for `multiple`.
+  `event.detail.value`: a string, or a list of strings for `multiple`. It dispatches `combobox:opened` when the popup
+  has opened and `combobox:closed` when it has closed, whatever opened or closed it.
+
+  ## Loading the options when the popup opens
+
+  A page with many comboboxes, e.g. one in every row of a table, does not have to render the options of each of them.
+  With `on_open`, the combobox pushes an event to the server every time its popup opens, to `phx-target` when it is
+  set, and the server renders the options then:
+
+      <.combobox
+        id={"status-\#{@item.id}"}
+        name="status"
+        value={@item.status}
+        label="Status"
+        options={@status_options}
+        selected_options={[{@item.status_label, @item.status}]}
+        on_open="load_status_options"
+      />
+
+      def handle_event("load_status_options", %{"id" => _id}, socket) do
+        {:noreply, assign(socket, :status_options, status_options())}
+      end
+
+  Pass the option of the current value in `selected_options`, so the combobox shows its label before the options are
+  there. While the event is pending, the root element has the `data-loading` attribute.
 
   ## Form integration
 
@@ -195,6 +219,11 @@ defmodule Backpex.HTML.Combobox do
     doc: "hide the search input while there are fewer options than this; ignored with `on_search`"
 
   attr :on_search, :string, default: nil, doc: "event pushed with the query instead of filtering in the browser"
+
+  attr :on_open, :string,
+    default: nil,
+    doc: "event pushed when the popup opens, e.g. to load the options only then, see the module documentation"
+
   attr :search_debounce, :integer, default: 300, doc: "milliseconds before `on_search` is pushed"
 
   attr :clearable, :boolean, default: false, doc: "whether a button clears the selection"
@@ -310,6 +339,7 @@ defmodule Backpex.HTML.Combobox do
         data-max={@multiple && @max}
         data-on-search={@on_search}
         data-search-debounce={@on_search && @search_debounce}
+        data-on-open={@on_open}
         data-default-value={@interactive && Phoenix.json_library().encode!(@selected_values)}
         class="group/combobox relative isolate min-w-0"
         {@root_rest}

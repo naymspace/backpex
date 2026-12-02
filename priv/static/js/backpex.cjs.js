@@ -1801,6 +1801,8 @@ var combobox_default = {
     this.startPositioning().then(() => {
       if (this.isOpen) this.activeOption()?.scrollIntoView({ block: "nearest" });
     });
+    if (this.el.dataset.onOpen) this.pushToServer(this.el.dataset.onOpen, { id: this.el.id });
+    this.el.dispatchEvent(new window.CustomEvent("combobox:opened", { bubbles: true }));
   },
   close({ focus = false } = {}) {
     if (!this.isOpen) return;
@@ -1817,6 +1819,7 @@ var combobox_default = {
     this.setActive(null);
     this.resetQuery();
     this.syncOpenState();
+    this.el.dispatchEvent(new window.CustomEvent("combobox:closed", { bubbles: true }));
   },
   toggle() {
     if (this.isOpen) this.close({ focus: true });
@@ -1948,11 +1951,14 @@ var combobox_default = {
     this.setActive(this.firstNavigableValue());
   },
   pushSearch(query) {
-    const seq = ++this.searchSeq;
     this.lastPushedQuery = query;
+    this.pushToServer(this.el.dataset.onSearch, { query, id: this.el.id });
+  },
+  // Pushes an event to the LiveView, or to `phx-target`, and shows the loading
+  // state until the server replied.
+  pushToServer(event, payload) {
+    const seq = ++this.searchSeq;
     this.setSearchPending(true);
-    const event = this.el.dataset.onSearch;
-    const payload = { query, id: this.el.id };
     const target = this.el.getAttribute("phx-target");
     const result = target ? this.pushEventTo(target, event, payload) : this.pushEvent(event, payload);
     const done = () => {

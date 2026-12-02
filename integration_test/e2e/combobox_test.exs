@@ -413,6 +413,50 @@ defmodule Backpex.E2E.ComboboxTest do
       |> last_change(&assert(&1["combobox"]["all_tags"] == ""))
     end
 
+    test "tells the page and the server when the popup opens and closes", %{conn: conn} do
+      id = "combobox_lazy_choice"
+
+      conn
+      |> visit_fixture()
+      |> evaluate("""
+      window.comboboxEvents = []
+      for (const type of ['combobox:opened', 'combobox:closed']) {
+        document.addEventListener(type, (event) => window.comboboxEvents.push([event.type, event.target.id]))
+      }
+      """)
+      # The popup opens without options. `on_open` asks the server for them, which answers after a moment.
+      |> open(id)
+      |> assert_has("##{id}[data-loading]")
+      |> refute_has("##{id}-listbox [data-part=option]")
+      |> assert_has("##{id}-listbox [data-part=option]", count: 3)
+      |> refute_has("##{id}[data-loading]")
+      |> assert_has("#lazy-loads", text: "1", exact: true)
+      |> assert_open(id)
+      |> click(option(id, "b"))
+      |> assert_closed(id)
+      |> assert_state(id, anchor: "b", label: "Option B")
+      # Every way of opening and closing counts: here the keyboard and Escape, then the commands.
+      |> press(trigger(id), "Enter")
+      |> assert_open(id)
+      |> assert_has("#lazy-loads", text: "2", exact: true)
+      |> press(trigger(id), "Escape")
+      |> assert_closed(id)
+      |> click("#open-tags")
+      |> assert_open("combobox_tags")
+      |> click("#close-tags")
+      |> assert_closed("combobox_tags")
+      |> evaluate("window.comboboxEvents", fn events ->
+        assert events == [
+                 ["combobox:opened", id],
+                 ["combobox:closed", id],
+                 ["combobox:opened", id],
+                 ["combobox:closed", id],
+                 ["combobox:opened", "combobox_tags"],
+                 ["combobox:closed", "combobox_tags"]
+               ]
+      end)
+    end
+
     test "is controlled by commands and announces changes", %{conn: conn} do
       conn
       |> visit_fixture()

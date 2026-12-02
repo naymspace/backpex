@@ -42,7 +42,8 @@ defmodule Backpex.Test.ComboboxLive do
     native_restricted: :string,
     long_tags: {:array, :string},
     all_tags: {:array, :string},
-    blur_choice: :string
+    blur_choice: :string,
+    lazy_choice: :string
   }
 
   @defaults %{
@@ -137,6 +138,8 @@ defmodule Backpex.Test.ComboboxLive do
       changes: 0,
       people_options: search_people(""),
       people_query: "",
+      lazy_options: [],
+      lazy_loads: 0,
       show_modal: false,
       search_events: 0,
       patches: 0,
@@ -315,6 +318,15 @@ defmodule Backpex.Test.ComboboxLive do
 
           <.combobox field={@form[:all_tags]} label="All tags" options={@all_tags} multiple select_all />
 
+          <%!-- Its options are only rendered once the popup has opened; the server takes a moment to answer. --%>
+          <.combobox
+            field={@form[:lazy_choice]}
+            label="Lazy choice"
+            options={@lazy_options}
+            searchable={false}
+            on_open="load-lazy"
+          />
+
           <div class="md:col-span-2">
             <button id="submit-button" type="submit" class="btn btn-primary btn-sm">Submit</button>
           </div>
@@ -394,6 +406,7 @@ defmodule Backpex.Test.ComboboxLive do
           <pre id="last-submit" class="bg-base-200 whitespace-pre-wrap break-all p-2 text-xs">{json(@last_submit)}</pre>
           <pre id="search-events" class="bg-base-200 p-2 text-xs">{@search_events}</pre>
           <pre id="people-query" class="bg-base-200 p-2 text-xs">{@people_query}</pre>
+          <pre id="lazy-loads" class="bg-base-200 p-2 text-xs">{@lazy_loads}</pre>
         </div>
       </div>
     </Backpex.Test.Layouts.admin>
@@ -427,6 +440,15 @@ defmodule Backpex.Test.ComboboxLive do
     socket
     |> assign(people_options: search_people(query), people_query: query)
     |> update(:search_events, &(&1 + 1))
+    |> then(&{:noreply, &1})
+  end
+
+  def handle_event("load-lazy", %{"id" => "combobox_lazy_choice"}, socket) do
+    Process.sleep(400)
+
+    socket
+    |> assign(:lazy_options, @simple)
+    |> update(:lazy_loads, &(&1 + 1))
     |> then(&{:noreply, &1})
   end
 

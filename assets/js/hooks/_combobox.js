@@ -455,6 +455,10 @@ export default {
     this.startPositioning().then(() => {
       if (this.isOpen) this.activeOption()?.scrollIntoView({ block: 'nearest' })
     })
+
+    // With `on_open` the server renders the options only now.
+    if (this.el.dataset.onOpen) this.pushToServer(this.el.dataset.onOpen, { id: this.el.id })
+    this.el.dispatchEvent(new window.CustomEvent('combobox:opened', { bubbles: true }))
   },
   close ({ focus = false } = {}) {
     if (!this.isOpen) return
@@ -476,6 +480,7 @@ export default {
     this.setActive(null)
     this.resetQuery()
     this.syncOpenState()
+    this.el.dispatchEvent(new window.CustomEvent('combobox:closed', { bubbles: true }))
   },
   toggle () {
     if (this.isOpen) this.close({ focus: true })
@@ -624,16 +629,19 @@ export default {
     this.setActive(this.firstNavigableValue())
   },
   pushSearch (query) {
-    const seq = ++this.searchSeq
     this.lastPushedQuery = query
+    this.pushToServer(this.el.dataset.onSearch, { query, id: this.el.id })
+  },
+  // Pushes an event to the LiveView, or to `phx-target`, and shows the loading
+  // state until the server replied.
+  pushToServer (event, payload) {
+    const seq = ++this.searchSeq
     this.setSearchPending(true)
 
-    const event = this.el.dataset.onSearch
-    const payload = { query, id: this.el.id }
     const target = this.el.getAttribute('phx-target')
     const result = target ? this.pushEventTo(target, event, payload) : this.pushEvent(event, payload)
 
-    // Only the reply to the latest query ends the loading state; an earlier
+    // Only the reply to the latest event ends the loading state; an earlier
     // reply arriving late must not hide the spinner of a newer search.
     const done = () => { if (seq === this.searchSeq) this.setSearchPending(false) }
     if (result && typeof result.then === 'function') result.then(done, done)

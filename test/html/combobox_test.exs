@@ -383,12 +383,16 @@ defmodule Backpex.HTML.ComboboxTest do
       assert attribute(doc, "[data-part=search]", "autocomplete") == ["off"]
     end
 
-    test "sets the data attributes of server search only when it is used" do
+    test "sets the data attributes of server search and of on_open only when they are used" do
       doc = render_combobox(options: [], on_search: "search", search_debounce: 50)
       assert attribute(doc, "#choice", "data-on-search") == ["search"]
       assert attribute(doc, "#choice", "data-search-debounce") == ["50"]
 
+      doc = render_combobox(options: [], on_open: "load")
+      assert attribute(doc, "#choice", "data-on-open") == ["load"]
+
       doc = render_combobox(options: [])
+      assert attribute(doc, "#choice", "data-on-open") == []
       assert attribute(doc, "#choice", "data-on-search") == []
       assert attribute(doc, "#choice", "data-search-debounce") == []
       assert attribute(doc, "#choice", "data-multiple") == []
