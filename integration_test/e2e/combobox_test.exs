@@ -212,7 +212,7 @@ defmodule Backpex.E2E.ComboboxTest do
       # Long enough for an event to arrive, if one had been sent.
       |> evaluate("new Promise((resolve) => setTimeout(resolve, 300))")
       |> assert_has("#changes", text: "Changes: 0")
-      |> press(trigger(id), "Tab")
+      |> press(trigger(id), tab_key())
       |> assert_has("#changes", text: "Changes: 1")
       |> last_change(fn params ->
         assert params["_target"] == ["combobox", "blur_choice"]
@@ -254,7 +254,7 @@ defmodule Backpex.E2E.ComboboxTest do
       # Tab closes the popup and moves on.
       |> press(trigger("combobox_country"), "ArrowUp")
       |> assert_open("combobox_country")
-      |> press(search("combobox_country"), "Tab")
+      |> press(search("combobox_country"), tab_key())
       |> assert_closed("combobox_country")
       |> evaluate("document.getElementById('combobox_country').contains(document.activeElement)", &refute/1)
       # Backspace clears a clearable combobox.
@@ -397,13 +397,13 @@ defmodule Backpex.E2E.ComboboxTest do
       # With the keyboard: Tab moves from the search input to the buttons, which keep the focus and the popup open.
       |> press(search(id), "Backspace")
       |> press(search(id), "Backspace")
-      |> press(search(id), "Tab")
+      |> press(search(id), tab_key())
       |> assert_focus(select_all)
       |> press(select_all, "Enter")
       |> assert_state(id, values: ~w(beta gamma alpha alabama))
       |> assert_focus(select_all)
       |> assert_open(id)
-      |> press(select_all, "Tab")
+      |> press(select_all, tab_key())
       |> assert_focus(deselect_all)
       |> press(deselect_all, "Enter")
       |> assert_state(id, values: [], placeholder: true)
