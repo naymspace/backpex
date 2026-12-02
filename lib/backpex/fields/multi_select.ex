@@ -21,10 +21,10 @@ defmodule Backpex.Fields.MultiSelect do
     searchable_options: [
       doc: """
       Whether the popup has a search input that filters the options: `true`, `false`, or the number of options from
-      which it has one. Defaults to 8, so a short list has no search input.
+      which it has one. Defaults to `Backpex.HTML.Combobox.default_search_threshold/0`, which is 8, so
+      a short list has no search input.
       """,
-      type: {:or, [:boolean, :non_neg_integer]},
-      default: 8
+      type: {:or, [:boolean, :non_neg_integer]}
     ]
   ]
 

@@ -9,7 +9,8 @@ defmodule Backpex.Test.ComboboxLive do
 
   The server overrules the admin's choice in `restricted` and `restricted_tags`, as a `phx-change` handler that drops
   an invalid value would: it keeps the previous value instead of `"rejected"` and replaces `"other"` with `"allowed"`.
-  `blur_choice` has `phx-debounce="blur"`.
+  `blur_choice` has `phx-debounce="blur"`. A combobox with fewer than eight options has `search_threshold={0}` when its
+  tests use the search input.
 
   The comboboxes of the form `#reset-form` have values the server renders the same whatever the form sends, so its
   reset button `#reset-button` has a selection to bring back. `reset-outside` belongs to it through the `form`
@@ -209,7 +210,13 @@ defmodule Backpex.Test.ComboboxLive do
 
           <.combobox field={@form[:priority]} label="Priority" options={@priorities} searchable={false} />
 
-          <.combobox field={@form[:user]} label="User" options={@users} placeholder="Pick a user">
+          <.combobox
+            field={@form[:user]}
+            label="User"
+            options={@users}
+            placeholder="Pick a user"
+            search_threshold={0}
+          >
             <:option :let={user}>
               <span class="block font-medium">{user.label}</span>
               <span data-email class="text-base-content/60 block text-xs">{user.email}</span>
@@ -237,7 +244,7 @@ defmodule Backpex.Test.ComboboxLive do
             multiple
           />
 
-          <.combobox field={@form[:languages]} label="Languages" options={@languages} multiple>
+          <.combobox field={@form[:languages]} label="Languages" options={@languages} multiple search_threshold={0}>
             <:header>
               <button
                 id="languages-select-all"
@@ -316,7 +323,14 @@ defmodule Backpex.Test.ComboboxLive do
 
           <.combobox field={@form[:long_tags]} label="Long tags" options={@long_tags} multiple />
 
-          <.combobox field={@form[:all_tags]} label="All tags" options={@all_tags} multiple select_all />
+          <.combobox
+            field={@form[:all_tags]}
+            label="All tags"
+            options={@all_tags}
+            multiple
+            select_all
+            search_threshold={0}
+          />
 
           <%!-- Its options are only rendered once the popup has opened; the server takes a moment to answer. --%>
           <.combobox
@@ -340,7 +354,15 @@ defmodule Backpex.Test.ComboboxLive do
         </.form>
 
         <form id="reset-form" phx-change="reset-change" class="grid gap-4 md:grid-cols-2">
-          <.combobox id="reset-choice" name="reset[choice]" value="b" label="Reset choice" options={@simple} clearable />
+          <.combobox
+            id="reset-choice"
+            name="reset[choice]"
+            value="b"
+            label="Reset choice"
+            options={@simple}
+            clearable
+            search_threshold={0}
+          />
           <.combobox
             id="reset-tags"
             name="reset[tags]"

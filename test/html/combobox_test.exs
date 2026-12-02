@@ -360,19 +360,30 @@ defmodule Backpex.HTML.ComboboxTest do
   end
 
   describe "search input" do
-    test "is shown unless not searchable or below the threshold, except with server search" do
+    test "is shown from the threshold of options, unless not searchable, and always with server search" do
       search? = fn opts -> count(render_combobox([options: ~w(a b c)] ++ opts), "[data-part=search]") == 1 end
 
-      assert search?.([])
-      refute search?.(searchable: false)
+      assert search?.(search_threshold: 0)
       assert search?.(search_threshold: 3)
       refute search?.(search_threshold: 4)
+      refute search?.(search_threshold: 0, searchable: false)
       assert search?.(search_threshold: 4, on_search: "search")
       refute search?.(searchable: false, on_search: "search")
     end
 
+    test "is shown from eight options by default" do
+      search? = fn count ->
+        options = Enum.map(1..count, &"Option #{&1}")
+        count(render_combobox(options: options), "[data-part=search]") == 1
+      end
+
+      assert Combobox.default_search_threshold() == 8
+      refute search?.(7)
+      assert search?.(8)
+    end
+
     test "has an id but no name, so it is never submitted, and points to the listbox" do
-      doc = render_combobox(options: ~w(a))
+      doc = render_combobox(options: ~w(a), search_threshold: 0)
 
       assert attribute(doc, "[data-part=search]", "name") == []
       # An id instead, so browsers don't flag a form field without id or name.
@@ -473,7 +484,7 @@ defmodule Backpex.HTML.ComboboxTest do
     end
 
     test "sits between the search input and the options" do
-      doc = render_combobox(options: @select_all_options, multiple: true, select_all: true)
+      doc = render_combobox(options: @select_all_options, multiple: true, select_all: true, search_threshold: 0)
 
       in_order = "[data-part=popup] > div:has([data-part=search]) + [data-part=select-all] + [data-part=listbox]"
       assert count(doc, in_order) == 1
@@ -509,7 +520,7 @@ defmodule Backpex.HTML.ComboboxTest do
 
   describe "texts" do
     test "have translated defaults" do
-      doc = render_combobox(options: [], multiple: true, clearable: true)
+      doc = render_combobox(options: [], multiple: true, clearable: true, search_threshold: 0)
 
       assert texts(doc, "[data-part=placeholder]") == ["Select options..."]
       assert attribute(doc, "[data-part=search]", "placeholder") == ["Search"]
@@ -523,6 +534,7 @@ defmodule Backpex.HTML.ComboboxTest do
         render_combobox(
           options: [],
           clearable: true,
+          search_threshold: 0,
           placeholder: "Pick one",
           search_placeholder: "Find",
           no_results_text: "Nothing",

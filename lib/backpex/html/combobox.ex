@@ -62,6 +62,16 @@ defmodule Backpex.HTML.Combobox do
 
   The selected value and the badges always show the label, not the `:option` slot.
 
+  ## Search input
+
+  The popup has a search input when the combobox has at least eight options. A shorter list is quicker to scan than to
+  search, and without a search input the combobox jumps to the option that starts with the typed characters, like a
+  native select. `search_threshold` changes the number of options for one combobox, with `0` for a search input in
+  any case, and `searchable={false}` leaves it out. The eight are `default_search_threshold/0`, which the application
+  can configure:
+
+      config :backpex, Backpex.HTML.Combobox, search_threshold: 12
+
   ## Server search
 
   By default the popup filters the rendered options in the browser (case and diacritics insensitive). With
@@ -220,8 +230,11 @@ defmodule Backpex.HTML.Combobox do
   attr :searchable, :boolean, default: true, doc: "whether the popup has a search input"
 
   attr :search_threshold, :integer,
-    default: 0,
-    doc: "hide the search input while there are fewer options than this; ignored with `on_search`"
+    default: nil,
+    doc: """
+    the number of options from which the popup has a search input, `0` for one in any case; defaults to
+    `default_search_threshold/0`; ignored with `on_search`
+    """
 
   attr :on_search, :string, default: nil, doc: "event pushed with the query instead of filtering in the browser"
 
@@ -346,9 +359,17 @@ defmodule Backpex.HTML.Combobox do
   def search_attrs(false), do: %{searchable: false}
   def search_attrs(threshold) when is_integer(threshold), do: %{searchable: true, search_threshold: threshold}
 
-  @doc false
-  # A search input pays off when the list is too long to scan.
-  def default_search_threshold, do: 8
+  @doc """
+  The number of options from which a combobox has a search input, unless its `search_threshold` says otherwise.
+
+  It is 8, or the `search_threshold` configured for the application. Backpex's select fields and filters use it as
+  well, so the configuration changes it for all of them:
+
+      config :backpex, Backpex.HTML.Combobox, search_threshold: 12
+  """
+  def default_search_threshold do
+    Application.get_env(:backpex, __MODULE__, [])[:search_threshold] || 8
+  end
 
   defp render_combobox(assigns) do
     ~H"""
@@ -781,6 +802,7 @@ defmodule Backpex.HTML.Combobox do
 
   defp show_search?(%{searchable: false}, _count), do: false
   defp show_search?(%{on_search: event}, _count) when is_binary(event), do: true
+  defp show_search?(%{search_threshold: nil}, count), do: count >= default_search_threshold()
   defp show_search?(%{search_threshold: threshold}, count), do: count >= threshold
 
   defp trigger_labelledby(id, nil, nil), do: "#{id}-value"
