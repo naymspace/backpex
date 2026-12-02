@@ -109,6 +109,28 @@ defmodule Backpex.HTML.ComboboxTest do
       assert_raise ArgumentError, ~r/invalid combobox option/, fn -> render_combobox(options: [{"a", "b", "c"}]) end
     end
 
+    test "raises on an option with an empty value, which means that nothing is selected" do
+      empty_options = [
+        {"All", ""},
+        {"None", nil},
+        [key: "None", value: nil],
+        %{label: "None", value: ""},
+        "",
+        nil,
+        {"Group", [{"None", ""}]}
+      ]
+
+      for option <- empty_options do
+        assert_raise ArgumentError, ~r/has an empty value.*`placeholder` with `clearable`/s, fn ->
+          render_combobox(options: [{"A", "a"}, option])
+        end
+      end
+
+      assert_raise ArgumentError, ~r/\{"None", nil\} has an empty value/, fn ->
+        render_combobox(options: [{"A", "a"}], selected_options: [{"None", nil}])
+      end
+    end
+
     test "passes the normalized option with its extra keys to the option slot" do
       assigns = %{users: [%{label: "Ada", value: 1, email: "ada@example.com"}]}
 

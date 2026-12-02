@@ -125,6 +125,24 @@ defmodule Backpex.Fields.SelectTest do
       assert anchor_value(document) == [""]
     end
 
+    # `render_value/1` shows the label of such an option for an item without a value. The combobox raises on an option
+    # with an empty value, as its empty state is the prompt.
+    test "uses an option with an empty value as the prompt instead of an option" do
+      for empty <- [{"None", nil}, {"None", ""}, [key: "None", value: nil]] do
+        document = render_form([empty, {"A", "a"}, {"B", "b"}], nil)
+
+        assert attribute(document, "[role=option]", "data-value") == ["a", "b"]
+        assert texts(document, "[data-part=placeholder]:not([hidden])") == ["None"]
+        assert document |> LazyHTML.query("[data-part=clear]") |> Enum.count() == 1
+        assert attribute(document, "[role=option]", "aria-selected") == ["false", "false"]
+      end
+
+      # A prompt of the field wins over the label of the option.
+      document = render_form([{"None", nil}, {"A", "a"}], nil, prompt: "Choose a role")
+      assert texts(document, "[data-part=placeholder]") == ["Choose a role"]
+      assert attribute(document, "[role=option]", "data-value") == ["a"]
+    end
+
     test "takes the prompt from a function that receives the assigns" do
       document = render_form([A: "a"], nil, prompt: fn assigns -> "Choose a #{assigns.name}" end)
 

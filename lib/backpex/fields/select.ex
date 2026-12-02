@@ -32,6 +32,9 @@ defmodule Backpex.Fields.Select do
   selected, and a field with a `prompt` has a button that clears the selection. Without a `prompt` the select has no
   empty state, like a native select: it selects its first option while the item has no value.
 
+  An option with an empty value (`nil` or `""`) names the empty state: the index and the show view display its label
+  for an item without a value, and the form uses it as the `prompt` unless one is set.
+
   ## Field-specific options
 
   See `Backpex.Field` for general field options.
@@ -71,13 +74,13 @@ defmodule Backpex.Fields.Select do
 
   @impl Backpex.Field
   def render_form(assigns) do
-    options = get_options(assigns)
+    {empty_label, options} = assigns |> get_options() |> split_empty_option()
 
     assigns =
       assigns
       |> assign(:options, options)
       |> assign(:label_id, "#{assigns.form[assigns.name].id}-label")
-      |> assign_prompt(assigns.field_options)
+      |> assign_prompt(assigns.field_options, empty_label)
 
     ~H"""
     <div>
@@ -107,13 +110,13 @@ defmodule Backpex.Fields.Select do
 
   @impl Backpex.Field
   def render_index_form(assigns) do
-    options = get_options(assigns)
+    {empty_label, options} = assigns |> get_options() |> split_empty_option()
 
     assigns =
       assigns
       |> assign(:options, options)
       |> Backpex.Field.assign_index_form()
-      |> assign_prompt(assigns.field_options)
+      |> assign_prompt(assigns.field_options, empty_label)
 
     ~H"""
     <div>
@@ -177,16 +180,37 @@ defmodule Backpex.Fields.Select do
     end)
   end
 
-  defp assign_prompt(assigns, field_options) do
+  defp assign_prompt(assigns, field_options, empty_label) do
     prompt =
       case Map.get(field_options, :prompt) do
-        nil -> nil
+        nil -> empty_label
         prompt when is_function(prompt) -> prompt.(assigns)
         prompt -> prompt
       end
 
     assign(assigns, :prompt, prompt)
   end
+
+  # An option with an empty value was the empty choice of a native select, and `render_value/1` shows its label for an
+  # item without a value. The combobox has no such option, as its empty state is the prompt: the option is taken out
+  # of the options, and its label is the prompt of a field without one. Returns `{label | nil, options}`.
+  defp split_empty_option(options) do
+    {empty, options} = Enum.split_with(options, &empty_option?/1)
+
+    label =
+      case empty do
+        [{label, _value} | _rest] -> label
+        [option | _rest] -> Keyword.fetch!(option, :key)
+        [] -> nil
+      end
+
+    {label, options}
+  end
+
+  defp empty_option?({:hr, nil}), do: false
+  defp empty_option?({_label, value}), do: value in [nil, ""]
+  defp empty_option?(option) when is_list(option), do: Keyword.get(option, :value) in [nil, ""]
+  defp empty_option?(_option), do: false
 
   defp get_options(assigns) do
     case Map.get(assigns.field_options, :options) do

@@ -42,6 +42,10 @@ defmodule Backpex.HTML.Combobox do
   Each option is normalized to a map with `:label`, `:value` (both strings) and `:disabled`, merged with the extra keys
   of a keyword list or map option. Values are compared as strings, so `value={1}` selects the option with value `"1"`.
 
+  An option needs a value that is not empty: the empty value is how the form submits that nothing is selected, so an
+  option with the value `""` or `nil` raises. For an empty state, set `placeholder`, and `clearable` to get back to
+  it. This is the one difference to a select input, where an option with an empty value is the empty choice.
+
   ## Slots
 
     * `:option` renders the content of an option. It receives the normalized option map, so extra keys are available:
@@ -814,17 +818,31 @@ defmodule Backpex.HTML.Combobox do
     option
     |> Map.delete(:key)
     |> Map.merge(%{label: stringify(label), value: stringify(value), disabled: Map.get(option, :disabled) == true})
+    |> validate_value!(option)
   end
 
-  defp normalize_option({label, value}), do: %{label: stringify(label), value: stringify(value), disabled: false}
+  defp normalize_option({label, value} = option) do
+    validate_value!(%{label: stringify(label), value: stringify(value), disabled: false}, option)
+  end
 
   defp normalize_option(option) when is_binary(option) or is_atom(option) or is_number(option) do
-    %{label: stringify(option), value: stringify(option), disabled: false}
+    validate_value!(%{label: stringify(option), value: stringify(option), disabled: false}, option)
   end
 
   defp normalize_option(option) do
     raise ArgumentError, "invalid combobox option #{inspect(option)}"
   end
+
+  # The empty value is how the form submits that nothing is selected, so an option with it could never be selected:
+  # the combobox would show the placeholder instead of its label.
+  defp validate_value!(%{value: ""}, option) do
+    raise ArgumentError,
+          "combobox option #{inspect(option)} has an empty value, which means that nothing is selected. " <>
+            "Remove the option and use `placeholder` with `clearable` for the empty state " <>
+            "(the `prompt` of Backpex fields and filters)"
+  end
+
+  defp validate_value!(normalized, _option), do: normalized
 
   defp stringify(nil), do: ""
   defp stringify(value), do: to_string(value)
