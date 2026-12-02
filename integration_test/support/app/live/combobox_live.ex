@@ -44,7 +44,9 @@ defmodule Backpex.Test.ComboboxLive do
     long_tags: {:array, :string},
     all_tags: {:array, :string},
     blur_choice: :string,
-    lazy_choice: :string
+    lazy_choice: :string,
+    labels: {:array, :string},
+    nickname: :string
   }
 
   @defaults %{
@@ -117,6 +119,10 @@ defmodule Backpex.Test.ComboboxLive do
     {"Alabama", "alabama"}
   ]
 
+  # For the creatable comboboxes: "Mull" differs from "Müll" only by an accent, "power" is the value of "Strom", and
+  # "Gesperrt" is disabled.
+  @label_options ["Datenschutz", "Müll", {"Strom", "power"}, [key: "Gesperrt", value: "locked", disabled: true]]
+
   @restricted [{"Allowed", "allowed"}, {"Rejected", "rejected"}, {"Other", "other"}]
 
   @long_tags Enum.map(1..30, &{"Item #{String.pad_leading(to_string(&1), 2, "0")}", "item-#{&1}"})
@@ -143,6 +149,7 @@ defmodule Backpex.Test.ComboboxLive do
       restricted: @restricted,
       long_tags: @long_tags,
       all_tags: @all_tags,
+      label_options: @label_options,
       changes: 0,
       people_options: search_people(""),
       people_query: "",
@@ -347,6 +354,18 @@ defmodule Backpex.Test.ComboboxLive do
             searchable={false}
             on_open="load-lazy"
           />
+
+          <.combobox
+            field={@form[:labels]}
+            label="Labels"
+            options={@label_options}
+            multiple
+            creatable
+            separator=","
+            max={5}
+          />
+
+          <.combobox field={@form[:nickname]} label="Nickname" options={~w(Ace Bee)} creatable clearable />
 
           <div class="md:col-span-2">
             <button id="submit-button" type="submit" class="btn btn-primary btn-sm">Submit</button>

@@ -88,7 +88,7 @@ end
 
 The label of the field is outside the combobox here, so `aria-labelledby` names it and `for` points to the button of
 the combobox, whose id is the id of the form field followed by `-trigger`. See `Backpex.HTML.Combobox` for multiple
-selection, server search and the slots.
+selection, server search, the slots and `creatable`, which lets the admin add values that are no option, e.g. tags.
 
 ## Form params
 

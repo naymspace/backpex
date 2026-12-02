@@ -32,6 +32,10 @@ msgid "Actions"
 msgstr ""
 
 #, elixir-autogen, elixir-format
+msgid "Add \"%{value}\""
+msgstr ""
+
+#, elixir-autogen, elixir-format
 msgid "Add entry"
 msgstr ""
 

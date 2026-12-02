@@ -1447,6 +1447,8 @@ var POPUP_OFFSET = 4;
 var VIEWPORT_MARGIN = 8;
 var FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
 var SELECT_ALL_BUTTONS = '[data-part="select-all-button"], [data-part="deselect-all-button"]';
+var ROWS = '[data-part="option"], [data-part="create"]';
+var CREATE = "\0create";
 function normalizeText(text) {
   return String(text ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
@@ -1491,6 +1493,17 @@ function cssLimit(value, base) {
   const number = parseFloat(value);
   if (Number.isNaN(number)) return Infinity;
   return value.trim().endsWith("%") ? base * number / 100 : number;
+}
+function resolveText(text, options, selectedValues) {
+  const value = String(text ?? "").trim();
+  if (value === "") return { type: "none" };
+  const key = value.toLowerCase();
+  const same = (other) => String(other ?? "").trim().toLowerCase() === key;
+  const option = options.find((option2) => same(option2.label)) ?? options.find((option2) => same(option2.value));
+  if (option) return option.disabled ? { type: "none" } : { type: "option", value: option.value };
+  const selected = selectedValues.find(same);
+  if (selected !== void 0) return { type: "selected", value: selected };
+  return { type: "create", value };
 }
 function isPrintableKey(event) {
   return event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
@@ -1566,7 +1579,7 @@ var combobox_default = {
       const search = this.part("search");
       if (search && search.value !== this.query) search.value = this.query;
       this.filterOptions();
-      const active = this.optionByValue(this.activeValue);
+      const active = this.activeOption();
       this.setActive(active && this.isNavigable(active) ? this.activeValue : this.firstNavigableValue(), { scroll: false });
       this.startPositioning();
     }
@@ -1596,8 +1609,24 @@ var combobox_default = {
     if (value === null) return null;
     return this.options().find((option) => option.dataset.value === value) || null;
   },
+  // The rows the keyboard and the pointer can activate: the row that adds the
+  // typed text, if the combobox is creatable, and the options.
+  rows() {
+    const listbox = this.part("listbox");
+    return listbox ? Array.from(listbox.querySelectorAll(ROWS)) : [];
+  },
+  keyOf(row) {
+    return row.dataset.part === "create" ? CREATE : row.dataset.value;
+  },
   activeOption() {
-    return this.optionByValue(this.activeValue);
+    if (this.activeValue === null) return null;
+    return this.rows().find((row) => this.keyOf(row) === this.activeValue) || null;
+  },
+  isCreatable() {
+    return this.el.hasAttribute("data-creatable");
+  },
+  separator() {
+    return this.el.dataset.separator || null;
   },
   isMultiple() {
     return this.el.hasAttribute("data-multiple");
@@ -1616,7 +1645,8 @@ var combobox_default = {
     return this.isVisible(option) && option.getAttribute("aria-disabled") !== "true";
   },
   firstNavigableValue() {
-    return this.options().find((option) => this.isNavigable(option))?.dataset.value ?? null;
+    const row = this.rows().find((row2) => this.isNavigable(row2));
+    return row ? this.keyOf(row) : null;
   },
   label(value) {
     return this.labels.get(value) ?? value;
@@ -1648,6 +1678,7 @@ var combobox_default = {
     this.writeInputs(values);
     this.renderSelection(values);
     this.syncOptions(values);
+    if (this.isCreatable() && this.isOpen) this.filterOptions();
     this.notify(values);
   },
   writeInputs(values) {
@@ -1751,6 +1782,12 @@ var combobox_default = {
   },
   choose(option) {
     if (!option || option.getAttribute("aria-disabled") === "true") return;
+    if (option.dataset.part === "create") {
+      this.addTexts([this.query]);
+      if (this.isMultiple()) this.clearQuery();
+      else this.close({ focus: true });
+      return;
+    }
     const value = option.dataset.value;
     const values = this.selectedValues();
     if (!this.isMultiple()) {
@@ -1760,6 +1797,29 @@ var combobox_default = {
     }
     this.setActive(value, { scroll: false });
     this.setSelection(values.includes(value) ? values.filter((v) => v !== value) : [...values, value]);
+    if (this.isCreatable()) this.clearQuery();
+  },
+  // Options as `resolveText` takes them.
+  optionData() {
+    return this.options().map((option) => ({
+      label: option.dataset.label,
+      value: option.dataset.value,
+      disabled: option.hasAttribute("data-disabled")
+    }));
+  },
+  // Adds typed texts to the selection of a creatable combobox: a text that
+  // stands for an option selects it, any other text becomes a new value. A
+  // single select keeps the last one, a multiple select stops at `max`.
+  addTexts(texts) {
+    const options = this.optionData();
+    let values = this.selectedValues();
+    for (const text of texts) {
+      const resolved = resolveText(text, options, values);
+      if (resolved.type !== "option" && resolved.type !== "create") continue;
+      if (!this.isMultiple()) values = [resolved.value];
+      else if (values.length < this.max() && !values.includes(resolved.value)) values = [...values, resolved.value];
+    }
+    this.setSelection(values);
   },
   remove(value) {
     this.setSelection(this.selectedValues().filter((v) => v !== value));
@@ -1896,17 +1956,17 @@ var combobox_default = {
   // Active option
   setActive(value, { scroll = true } = {}) {
     this.activeValue = value;
-    for (const option of this.options()) option.toggleAttribute("data-active", value !== null && option.dataset.value === value);
+    for (const row of this.rows()) row.toggleAttribute("data-active", value !== null && this.keyOf(row) === value);
     const active = this.activeOption();
     if (active && scroll) active.scrollIntoView({ block: "nearest" });
     this.syncOpenState();
   },
   moveActive(direction) {
-    const options = this.options();
-    const enabled = options.map((option) => this.isNavigable(option));
-    const current = options.findIndex((option) => option.dataset.value === this.activeValue);
+    const rows = this.rows();
+    const enabled = rows.map((row) => this.isNavigable(row));
+    const current = rows.findIndex((row) => this.keyOf(row) === this.activeValue);
     const index = nextEnabledIndex(enabled, current, direction);
-    if (index >= 0) this.setActive(options[index].dataset.value);
+    if (index >= 0) this.setActive(this.keyOf(rows[index]));
   },
   typeaheadKey(key) {
     clearTimeout(this.typeaheadTimer);
@@ -1933,32 +1993,64 @@ var combobox_default = {
     for (const option of this.options()) {
       if (local) option.hidden = !matchesQuery(option.dataset.label, this.query);
     }
+    if (this.isCreatable()) {
+      const resolved = resolveText(this.query, this.optionData(), this.selectedValues());
+      const option = resolved.type === "option" && this.optionByValue(resolved.value);
+      if (option) option.hidden = false;
+    }
     for (const group of this.el.querySelectorAll('[data-part="group"]')) {
       group.hidden = !Array.from(group.querySelectorAll('[data-part="option"]')).some((option) => !option.hidden);
     }
+    const creating = this.syncCreate();
     const count = this.options().filter((option) => this.isVisible(option)).length;
     const loading = this.searchPending && count === 0;
     const empty = this.part("empty");
-    if (empty) empty.hidden = loading || count > 0;
+    if (empty) empty.hidden = loading || creating || count > 0;
     const loadingPart = this.part("loading");
     if (loadingPart) loadingPart.hidden = !loading;
-    this.syncStatus(count);
+    this.syncStatus(count, creating);
     this.syncSelectAll(this.selectedValues());
   },
   // Tells screen readers what a search found: they don't notice options
   // appearing and disappearing. Only once the user searched or the server was
   // asked for options, so that opening the popup stays quiet. The texts are
   // rendered by the server.
-  syncStatus(count) {
+  syncStatus(count, creating = false) {
     const status = this.part("status");
     if (!status) return;
     let text = "";
     if (this.isOpen && this.announces) {
       if (this.searchPending) text = status.dataset.loadingText;
-      else if (count === 0) text = status.dataset.emptyText;
+      else if (count === 0) text = creating ? "" : status.dataset.emptyText;
       else text = status.dataset.resultsText.replace("%{number}", String(count));
     }
     if (status.textContent.trim() !== text) status.textContent = text;
+  },
+  // Shows the row that adds the typed text while the text is a new value and
+  // the selection has room for it, and puts the text into the row. Returns
+  // whether the row shows.
+  syncCreate() {
+    const row = this.part("create");
+    if (!row) return false;
+    const values = this.selectedValues();
+    const resolved = resolveText(this.query, this.optionData(), values);
+    const room = !this.isMultiple() || values.length < this.max();
+    const creating = resolved.type === "create" && room;
+    row.hidden = !creating;
+    const text = row.querySelector('[data-part="create-value"]');
+    if (text) text.textContent = creating ? resolved.value : "";
+    return creating;
+  },
+  // The row a new search activates. In a creatable combobox the typed text
+  // wins: the option it stands for, or else the row that adds it, which is the
+  // first row. The arrow keys move on to the options the search shows.
+  defaultActiveValue() {
+    if (this.isCreatable()) {
+      const resolved = resolveText(this.query, this.optionData(), this.selectedValues());
+      const option = resolved.type === "option" && this.optionByValue(resolved.value);
+      if (option && this.isNavigable(option)) return resolved.value;
+    }
+    return this.firstNavigableValue();
   },
   search(query) {
     this.query = query;
@@ -1970,7 +2062,13 @@ var combobox_default = {
       return;
     }
     this.filterOptions();
-    this.setActive(this.firstNavigableValue());
+    this.setActive(this.defaultActiveValue());
+  },
+  // Empties the search input of an open popup, e.g. after the text was added.
+  clearQuery() {
+    const search = this.part("search");
+    if (search) search.value = "";
+    this.search("");
   },
   pushSearch(query) {
     this.lastPushedQuery = query;
@@ -2030,8 +2128,8 @@ var combobox_default = {
       else this.deselectAll();
       return;
     }
-    const option = target.closest('[data-part="option"]');
-    if (option && this.part("listbox")?.contains(option)) this.choose(option);
+    const row = target.closest(ROWS);
+    if (row && this.part("listbox")?.contains(row)) this.choose(row);
   },
   // Keeps focus on the trigger or the search input when clicking an option,
   // a badge's remove control or the popup's background; otherwise the click
@@ -2052,9 +2150,9 @@ var combobox_default = {
     if (focusable.matches("a[href], button")) event.preventDefault();
   },
   handlePointermove(event) {
-    const option = event.target.closest('[data-part="option"]');
-    if (!this.isOpen || !option || !this.isNavigable(option)) return;
-    if (option.dataset.value !== this.activeValue) this.setActive(option.dataset.value, { scroll: false });
+    const row = event.target.closest(ROWS);
+    if (!this.isOpen || !row || !this.isNavigable(row)) return;
+    if (this.keyOf(row) !== this.activeValue) this.setActive(this.keyOf(row), { scroll: false });
   },
   handleKeydown(event) {
     if (event.isComposing) return;
@@ -2147,7 +2245,14 @@ var combobox_default = {
     const search = this.part("search");
     if (!search || event.target !== search) return;
     event.stopPropagation();
-    if (event.type === "input") this.search(search.value);
+    if (event.type !== "input") return;
+    const separator = this.isCreatable() && this.isMultiple() && this.separator();
+    if (separator && search.value.includes(separator)) {
+      const texts = search.value.split(separator);
+      search.value = texts.pop().trimStart();
+      this.addTexts(texts);
+    }
+    this.search(search.value);
   },
   handleDocumentPointerdown(event) {
     const target = event.target;

@@ -5,6 +5,7 @@ import Combobox, {
   matchesQuery,
   nextEnabledIndex,
   normalizeText,
+  resolveText,
   typeaheadIndex
 } from '../../assets/js/hooks/_combobox'
 
@@ -146,6 +147,41 @@ describe('cssLimit', () => {
   test('takes a percentage of the base, as its computed value stays a percentage', () => {
     expect(cssLimit('100%', 1280)).toBe(1280)
     expect(cssLimit('50%', 360)).toBe(180)
+  })
+})
+
+describe('resolveText', () => {
+  const options = [
+    { label: 'Datenschutz', value: 'privacy', disabled: false },
+    { label: 'Müll', value: 'waste', disabled: false },
+    { label: 'Gesperrt', value: 'locked', disabled: true }
+  ]
+
+  test('selects the option whose label or value equals the text, ignoring case and surrounding whitespace', () => {
+    expect(resolveText('datenschutz', options, [])).toEqual({ type: 'option', value: 'privacy' })
+    expect(resolveText('  DATENSCHUTZ ', options, [])).toEqual({ type: 'option', value: 'privacy' })
+    expect(resolveText('Waste', options, [])).toEqual({ type: 'option', value: 'waste' })
+    // An option that is selected already is still the option the text stands for.
+    expect(resolveText('müll', options, ['waste'])).toEqual({ type: 'option', value: 'waste' })
+  })
+
+  test('keeps accents apart, unlike the search', () => {
+    expect(resolveText('Mull', options, [])).toEqual({ type: 'create', value: 'Mull' })
+    expect(resolveText('MÜLL', options, [])).toEqual({ type: 'option', value: 'waste' })
+  })
+
+  test('creates the trimmed text when nothing equals it, also for a text an option only contains', () => {
+    expect(resolveText(' Daten ', options, [])).toEqual({ type: 'create', value: 'Daten' })
+    expect(resolveText('Wasser', [], [])).toEqual({ type: 'create', value: 'Wasser' })
+  })
+
+  test('adds nothing for a blank text, a disabled option or a value that is selected already', () => {
+    expect(resolveText('', options, [])).toEqual({ type: 'none' })
+    expect(resolveText('   ', options, [])).toEqual({ type: 'none' })
+    expect(resolveText(null, options, [])).toEqual({ type: 'none' })
+    expect(resolveText('gesperrt', options, [])).toEqual({ type: 'none' })
+    expect(resolveText('LOCKED', options, [])).toEqual({ type: 'none' })
+    expect(resolveText('wasser', options, ['Wasser'])).toEqual({ type: 'selected', value: 'Wasser' })
   })
 })
 

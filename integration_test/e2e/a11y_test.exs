@@ -172,6 +172,13 @@ defmodule Backpex.E2E.A11yTest do
     |> assert_a11y()
     |> evaluate("document.documentElement.dataset.theme = 'dark'")
     |> assert_a11y()
+    # The row that adds the typed text of a creatable combobox.
+    |> open.("combobox_labels")
+    |> type("#combobox_labels-search", "Neu")
+    |> assert_has("#combobox_labels-create[data-active]", text: "Neu")
+    |> assert_a11y()
+    |> evaluate("document.documentElement.dataset.theme = 'light'")
+    |> assert_a11y()
   end
 
   test "pagination with a placeholder for skipped pages", %{conn: conn} do

@@ -557,6 +557,74 @@ defmodule Backpex.HTML.ComboboxTest do
     end
   end
 
+  describe "creatable" do
+    test "renders the hidden row that adds the typed text before the options" do
+      doc = render_combobox(options: ~w(a b), multiple: true, creatable: true, separator: ",")
+
+      assert attribute(doc, "#choice", "data-creatable") == [""]
+      assert attribute(doc, "#choice", "data-separator") == [","]
+      assert count(doc, "#choice-listbox > [data-part=create]:first-child + [data-part=option]") == 1
+      assert attribute(doc, "#choice-create", "role") == ["option"]
+      assert attribute(doc, "#choice-create", "aria-selected") == ["false"]
+      assert attribute(doc, "#choice-create", "hidden") == [""]
+      # The hook puts the typed text between the two parts of the text.
+      assert texts(doc, "#choice-create") == [~s|Add ""|]
+      assert count(doc, "#choice-create [data-part=create-value]:empty") == 1
+    end
+
+    test "takes the text of the row from create_label, with or without the placeholder" do
+      doc = render_combobox(options: [], creatable: true, create_label: "Neu: %{value} anlegen")
+      assert doc |> LazyHTML.query("#choice-create") |> LazyHTML.text() =~ ~r/Neu: \s*anlegen/
+
+      doc = render_combobox(options: [], creatable: true, create_label: "Create")
+      assert texts(doc, "#choice-create") == ["Create"]
+      assert count(doc, "#choice-create [data-part=create-value]") == 1
+    end
+
+    test "lists the selected values that are no option after the options" do
+      assigns = [options: [{"A", "a"}], value: ~w(new a other), multiple: true]
+
+      doc = render_combobox(assigns ++ [creatable: true, selected_options: [{"Other label", "other"}]])
+
+      assert options(doc) == [
+               {"choice-option-0", "a", "A", false},
+               {"choice-option-1", "new", "new", false},
+               {"choice-option-2", "other", "Other label", false}
+             ]
+
+      assert attribute(doc, "[data-part=option]", "aria-selected") == ~w(true true true)
+      assert texts(doc, "[data-part=badge-label]") == ["new", "A", "Other label"]
+      assert submitted_params(doc) == %{"choice" => ~w(new a other)}
+
+      # Without creatable such a value is shown and submitted, but is no option.
+      doc = render_combobox(assigns)
+      assert options(doc) == [{"choice-option-0", "a", "A", false}]
+      assert texts(doc, "[data-part=badge-label]") == ["new", "A", "other"]
+    end
+
+    test "always has the search input, and a separator only for multiple values" do
+      doc = render_combobox(options: ~w(a), creatable: true, search_threshold: 10, separator: ",")
+
+      assert count(doc, "[data-part=search]") == 1
+      assert attribute(doc, "#choice", "data-separator") == []
+
+      plain = render_combobox(options: ~w(a), multiple: true, separator: ",")
+      assert attribute(plain, "#choice", "data-creatable") == []
+      assert attribute(plain, "#choice", "data-separator") == []
+      assert count(plain, "[data-part=create]") == 0
+    end
+
+    test "raises without the search input and with server search" do
+      assert_raise ArgumentError, ~r/searchable=\{false\}/, fn ->
+        render_combobox(options: [], creatable: true, searchable: false)
+      end
+
+      assert_raise ArgumentError, ~r/on_search/, fn ->
+        render_combobox(options: [], creatable: true, on_search: "search")
+      end
+    end
+  end
+
   describe "texts" do
     test "have translated defaults" do
       doc = render_combobox(options: [], multiple: true, clearable: true, search_threshold: 0)

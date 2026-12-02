@@ -135,6 +135,24 @@ defmodule Backpex.HTML.Combobox do
   The buttons only know the options that are rendered: with `on_search`, they act on the options of the last search
   result.
 
+  ## Creating values
+
+  With `creatable`, the text in the search input can become a value that is not among the options, e.g. for tags:
+
+      <.combobox field={@form[:tags]} label="Tags" options={@used_tags} multiple creatable separator="," />
+
+  While the text matches no option, the first row of the popup offers to add it, and Enter adds it. A text that equals
+  the label or the value of an option except for upper and lower case selects that option instead, so "elixir" does
+  not become a second value next to "Elixir". Unlike the search, this comparison keeps accents apart: "Mull" is not
+  "Müll". The arrow keys move on to the options that the search shows.
+
+  With `separator`, typing or pasting that character adds the text before it, so a `multiple` combobox takes several
+  values in one go. Closing the popup drops a text that was not added.
+
+  A value that was added is submitted like any other value and shown as it is. It is no option, so the combobox lists
+  the values of the selection that are no option after the options, where they can be deselected. `creatable` needs
+  the search input and filters in the browser: it raises with `searchable={false}` and with `on_search`.
+
   ## Commands and events
 
   The hook listens on the root element (the element with the combobox's `id`) for these DOM events, so other elements
@@ -267,6 +285,14 @@ defmodule Backpex.HTML.Combobox do
 
   attr :clearable, :boolean, default: false, doc: "whether a button clears the selection"
 
+  attr :creatable, :boolean,
+    default: false,
+    doc: "whether a text that matches no option can be added as a value, see the module documentation"
+
+  attr :separator, :string,
+    default: nil,
+    doc: "a character that adds the text typed or pasted before it, e.g. `\",\"` (`creatable` and `multiple` only)"
+
   attr :select_all, :boolean,
     default: false,
     doc:
@@ -286,6 +312,11 @@ defmodule Backpex.HTML.Combobox do
       "announced to screen readers after a search; `%{number}` stands for the number of options, e.g. `Results: %{number}`"
 
   attr :clear_label, :string, default: nil, doc: "accessible name of the clear button"
+
+  attr :create_label, :string,
+    default: nil,
+    doc: "text of the row that adds the typed text; `%{value}` stands for the text, e.g. `Add \"%{value}\"`"
+
   attr :select_all_label, :string, default: nil, doc: "text of the button that selects all options"
   attr :deselect_all_label, :string, default: nil, doc: "text of the button that deselects all options"
   attr :selected_count_label, :string, default: nil, doc: "text after the number of selected values, e.g. `selected`"
@@ -342,15 +373,30 @@ defmodule Backpex.HTML.Combobox do
     raise ArgumentError, "Backpex.HTML.Combobox.combobox/1 requires an id when no field is given"
   end
 
+  def combobox(%{creatable: true, searchable: false}) do
+    raise ArgumentError, "a creatable combobox needs its search input, so it can't have searchable={false}"
+  end
+
+  def combobox(%{creatable: true, on_search: on_search}) when is_binary(on_search) do
+    raise ArgumentError, "a creatable combobox filters its options in the browser, so it can't have on_search"
+  end
+
   def combobox(assigns) do
     assigns =
       assigns
       |> assign_new(:name, fn -> nil end)
       |> assign_new(:value, fn -> nil end)
 
-    entries = index_entries(normalize_options(assigns.options))
-    options = flat_options(entries)
     selected_values = selected_values(assigns.value, assigns.multiple)
+    normalized = normalize_options(assigns.options)
+
+    normalized =
+      if assigns.creatable,
+        do: normalized ++ created_options(normalized, selected_values, assigns.selected_options),
+        else: normalized
+
+    entries = index_entries(normalized)
+    options = flat_options(entries)
     lookup = option_lookup(options, assigns.selected_options)
     {aria, rest} = Map.split_with(assigns.rest, fn {key, _value} -> String.starts_with?("#{key}", "aria-") end)
     {form, rest} = Map.pop(rest, :form)
@@ -411,6 +457,8 @@ defmodule Backpex.HTML.Combobox do
         data-on-search={@on_search}
         data-search-debounce={@on_search && @search_debounce}
         data-on-open={@on_open}
+        data-creatable={@creatable}
+        data-separator={@creatable && @multiple && @separator}
         data-default-value={@interactive && Phoenix.json_library().encode!(@selected_values)}
         class="group/combobox relative isolate min-w-0"
         {@root_rest}
@@ -621,6 +669,22 @@ defmodule Backpex.HTML.Combobox do
             aria-label={!@label_ids && @aria_label}
             class={["min-h-0 overflow-y-auto overscroll-contain p-1", option_text_class(@size)]}
           >
+            <%!--
+              The row that adds the typed text. The hook shows it and fills in the text while the search matches no
+              option exactly; it comes first, so Enter adds what was typed and the arrow keys move on to the options.
+            --%>
+            <div
+              :if={@creatable}
+              id={"#{@id}-create"}
+              role="option"
+              data-part="create"
+              aria-selected="false"
+              hidden
+              class="rounded-field data-active:bg-base-200 flex cursor-pointer select-none items-center gap-2 px-2 py-1.5"
+            >
+              <.icon name="hero-plus" class="size-4 shrink-0" />
+              <span class="min-w-0 flex-1 break-words" phx-no-format>{@create_prefix}<span data-part="create-value"></span>{@create_suffix}</span>
+            </div>
             <%= for entry <- @entries do %>
               <%= case entry do %>
                 <% {:group, group_index, group_label, group_options} -> %>
@@ -791,6 +855,7 @@ defmodule Backpex.HTML.Combobox do
         else: Backpex.__("Select an option...", live_resource)
 
     assigns
+    |> assign_create_text()
     |> assign(:placeholder, assigns.placeholder || default_placeholder)
     |> assign(:search_placeholder, assigns.search_placeholder || Backpex.__("Search", live_resource))
     |> assign(:no_results_text, assigns.no_results_text || Backpex.__("No options found", live_resource))
@@ -810,6 +875,22 @@ defmodule Backpex.HTML.Combobox do
     assigns
     |> assign(:loading_text, assigns.loading_text || Backpex.__("Loading...", live_resource))
     |> assign(:results_text, results_text)
+  end
+
+  # The text of the row that adds the typed text, split at the placeholder, which is where the hook puts that text.
+  # The translation keeps the placeholder.
+  defp assign_create_text(assigns) do
+    label = assigns.create_label || Backpex.__({"Add \"%{value}\"", %{value: "%{value}"}}, assigns.live_resource)
+
+    {prefix, suffix} =
+      case String.split(label, "%{value}", parts: 2) do
+        [prefix, suffix] -> {prefix, suffix}
+        [prefix] -> {prefix, ""}
+      end
+
+    assigns
+    |> assign(:create_prefix, prefix)
+    |> assign(:create_suffix, suffix)
   end
 
   # Selecting all contradicts a maximum, and a single select has nothing to select all of.
@@ -842,7 +923,31 @@ defmodule Backpex.HTML.Combobox do
     assign(assigns, :announces, assigns.show_search or assigns.on_open != nil)
   end
 
+  # The values of the selection that are no option, as options after the given ones: a creatable combobox lists
+  # them, so they can be deselected like any other value. `selected_options` may give them a label.
+  defp created_options(normalized, selected_values, selected_options) do
+    known =
+      Enum.flat_map(normalized, fn
+        {:option, option} -> [option.value]
+        {:group, _label, options} -> Enum.map(options, & &1.value)
+      end)
+
+    labelled =
+      (selected_options || [])
+      |> normalize_options()
+      |> Enum.flat_map(fn
+        {:option, option} -> [option]
+        {:group, _label, options} -> options
+      end)
+      |> Map.new(&{&1.value, &1})
+
+    for value <- selected_values, value not in known do
+      {:option, Map.get(labelled, value, %{label: value, value: value, disabled: false})}
+    end
+  end
+
   defp show_search?(%{searchable: false}, _count), do: false
+  defp show_search?(%{creatable: true}, _count), do: true
   defp show_search?(%{on_search: event}, _count) when is_binary(event), do: true
   defp show_search?(%{search_threshold: nil}, count), do: count >= @default_search_threshold
   defp show_search?(%{search_threshold: threshold}, count), do: count >= threshold
