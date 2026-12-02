@@ -544,8 +544,11 @@ defmodule Backpex.HTML.Combobox do
                 autocomplete="off"
                 spellcheck="false"
               />
+              <%!-- Invisible instead of hidden: its room is taken in any case, so that the popup keeps its width. --%>
               <span
-                class="loading loading-spinner loading-xs group-data-loading/combobox:inline-block hidden shrink-0"
+                :if={@on_search || @on_open}
+                data-part="search-loading"
+                class="loading loading-spinner loading-xs group-data-loading/combobox:visible invisible shrink-0"
                 aria-hidden="true"
               ></span>
             </label>

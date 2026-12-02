@@ -708,6 +708,34 @@ defmodule Backpex.E2E.ComboboxTest do
   end
 
   describe "server search" do
+    test "shows a spinner in the search input without resizing it", %{conn: conn} do
+      id = "combobox_person"
+
+      conn
+      |> visit_fixture()
+      |> open(id)
+      # Records `[whether the spinner is visible, width of the search input]` whenever the loading state changes.
+      |> evaluate("""
+      ((root) => {
+        window.searchStates = []
+        const spinner = root.querySelector('[data-part=search-loading]')
+        const search = document.getElementById('#{id}-search')
+        const record = () => {
+          const state = [getComputedStyle(spinner).visibility === 'visible', search.offsetWidth]
+          if (JSON.stringify(window.searchStates.at(-1)) !== JSON.stringify(state)) window.searchStates.push(state)
+        }
+        record()
+        new MutationObserver(record).observe(root, { attributes: true, attributeFilter: ['data-loading'] })
+      })(document.getElementById('#{id}'))
+      """)
+      |> type(search(id), "ada")
+      |> assert_has("#people-query", text: "ada")
+      |> assert_has("##{id}-listbox [data-part=option]", count: 1)
+      |> evaluate("window.searchStates", fn states ->
+        assert [[false, width], [true, width], [false, width]] = states
+      end)
+    end
+
     test "searches on the server and keeps the label of a selected option that the search filtered out",
          %{conn: conn} do
       id = "combobox_person"

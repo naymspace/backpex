@@ -371,6 +371,21 @@ defmodule Backpex.HTML.ComboboxTest do
       refute search?.(searchable: false, on_search: "search")
     end
 
+    test "has a spinner only when the combobox asks the server, which takes its room while invisible" do
+      spinner = fn opts ->
+        [options: ~w(a b), search_threshold: 0]
+        |> Keyword.merge(opts)
+        |> render_combobox()
+        |> attribute("[data-part=search-loading]", "class")
+      end
+
+      assert spinner.([]) == []
+      assert [class] = spinner.(on_search: "search")
+      assert "invisible" in String.split(class)
+      refute "hidden" in String.split(class)
+      assert [_class] = spinner.(on_open: "load")
+    end
+
     test "is shown from eight options by default, also for a threshold of nil" do
       search? = fn count, opts ->
         options = Enum.map(1..count, &"Option #{&1}")
