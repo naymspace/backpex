@@ -19,7 +19,7 @@ defmodule Backpex.E2E.ThemeSelectorTest do
     |> assert_has("#backpex-theme-selector.dropdown-open")
     |> assert_a11y()
     # Tab moves from the trigger into the radio group.
-    |> press(@trigger, "Tab")
+    |> press(@trigger, tab_key())
     |> evaluate(@active_radio, [is_function: true], &assert(&1 == "light"))
     |> press(~s|input[name="theme-selector"][value="light"]|, "ArrowDown")
     |> evaluate(@active_radio, [is_function: true], &assert(&1 == "dark"))
