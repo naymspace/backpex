@@ -107,6 +107,22 @@ defmodule Backpex.E2E.ComboboxTest do
     |> evaluate(status, &assert(&1 == text))
   end
 
+  # Records what the popup shows from now on, as `[status, loading state shown, empty state shown]` whenever one of
+  # them changes. The loading state lasts as long as the server takes, so a test that polls for it depends on timing.
+  defp record_popup_states(conn, id) do
+    evaluate(conn, """
+    ((root) => {
+      window.popupStates = []
+      const shown = (part) => root.querySelector(`[data-part=${part}]`)?.hidden === false
+      const record = () => {
+        const state = [document.getElementById('#{id}-status').textContent.trim(), shown('loading'), shown('empty')]
+        if (JSON.stringify(window.popupStates.at(-1)) !== JSON.stringify(state)) window.popupStates.push(state)
+      }
+      new MutationObserver(record).observe(root, { subtree: true, childList: true, attributes: true, characterData: true })
+    })(document.getElementById('#{id}'))
+    """)
+  end
+
   describe "single selection" do
     test "selects with the mouse, sends phx-change for the field and shows errors only after the field was used",
          %{conn: conn} do
@@ -439,17 +455,17 @@ defmodule Backpex.E2E.ComboboxTest do
       }
       """)
       # The popup opens without options. `on_open` asks the server for them, which answers after a moment. Until
-      # then the popup says that it is loading instead of that there are no options.
+      # then the popup says that it is loading, and at no time that there are no options.
+      |> record_popup_states(id)
       |> open(id)
-      |> assert_has("##{id}[data-loading]")
-      |> refute_has("##{id}-listbox [data-part=option]")
-      |> assert_has("##{id}-popup [data-part=loading]", text: "Loading...")
-      |> refute_has("##{id}-popup [data-part=empty]")
-      |> assert_status(id, "Loading...")
       |> assert_has("##{id}-listbox [data-part=option]", count: 3)
       |> refute_has("##{id}[data-loading]")
-      |> refute_has("##{id}-popup [data-part=loading]")
       |> assert_status(id, "Results: 3")
+      |> evaluate("window.popupStates", fn states ->
+        assert ["Loading...", true, false] in states
+        assert List.last(states) == ["Results: 3", false, false]
+        refute Enum.any?(states, fn [_status, _loading, empty] -> empty end)
+      end)
       |> assert_has("#lazy-loads", text: "1", exact: true)
       |> assert_open(id)
       |> click(option(id, "b"))
@@ -736,15 +752,19 @@ defmodule Backpex.E2E.ComboboxTest do
       conn
       |> visit_fixture()
       |> open(id)
+      |> record_popup_states(id)
       |> type(search(id), "slow")
       |> assert_has("##{id}[data-loading] ##{id}-listbox[aria-busy]")
-      |> assert_status(id, "Loading...")
-      # The options of the last result stay while the server searches, so the popup shows no loading state.
-      |> refute_has("##{id}-popup [data-part=loading]")
       |> assert_has("#component-query", text: "slow")
       |> refute_has("##{id}[data-loading]")
       |> refute_has("##{id}-listbox[aria-busy]")
       |> assert_status(id, "No options found")
+      # While the server searched, the options of the last result stayed, so the popup announced that it is loading
+      # without showing its loading state.
+      |> evaluate("window.popupStates", fn states ->
+        assert ["Loading...", false, false] in states
+        assert List.last(states) == ["No options found", false, true]
+      end)
       |> select_all_text(search(id))
       |> type(search(id), "gu")
       |> assert_has("#component-query", text: "gu")
