@@ -1445,7 +1445,7 @@ var computePosition2 = (reference, floating, options) => {
 var TYPEAHEAD_RESET_MS = 500;
 var POPUP_OFFSET = 4;
 var VIEWPORT_MARGIN = 8;
-var FOCUSABLE = "a[href], button, input, select, textarea, [tabindex]";
+var FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
 var SELECT_ALL_BUTTONS = '[data-part="select-all-button"], [data-part="deselect-all-button"]';
 function normalizeText(text) {
   return String(text ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -2141,7 +2141,7 @@ var combobox_default = {
     if (!popup) return false;
     const search = this.part("search");
     return Array.from(popup.querySelectorAll(FOCUSABLE)).some(
-      (element) => element !== search && !element.disabled && element.getAttribute("tabindex") !== "-1"
+      (element) => element !== search && !element.disabled
     );
   }
 };

@@ -34,7 +34,9 @@ import { autoUpdate, computePosition, flip, offset, shift, size } from '@floatin
 const TYPEAHEAD_RESET_MS = 500
 const POPUP_OFFSET = 4
 const VIEWPORT_MARGIN = 8
-const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]'
+// What takes the focus on a click or with Tab. The listbox has `tabindex="-1"`
+// only to be no tab stop, so a click in it leaves the focus where it is.
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])'
 const SELECT_ALL_BUTTONS = '[data-part="select-all-button"], [data-part="deselect-all-button"]'
 
 /**
@@ -883,7 +885,7 @@ export default {
     if (!popup) return false
     const search = this.part('search')
     return Array.from(popup.querySelectorAll(FOCUSABLE)).some((element) =>
-      element !== search && !element.disabled && element.getAttribute('tabindex') !== '-1'
+      element !== search && !element.disabled
     )
   }
 }

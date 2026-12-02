@@ -281,12 +281,15 @@ defmodule Backpex.E2E.ComboboxTest do
       |> press(search("combobox_country"), "Enter")
       |> assert_state("combobox_country", anchor: "fr", label: "France")
       |> evaluate("document.getElementById('last-submit').textContent", &assert(&1 == ""))
-      # Tab closes the popup and moves on.
+      # Tab closes the popup and moves on to the next field, not to the scrollable list of options inside the popup.
       |> press(trigger("combobox_country"), "ArrowUp")
       |> assert_open("combobox_country")
       |> press(search("combobox_country"), tab_key())
       |> assert_closed("combobox_country")
-      |> evaluate("document.getElementById('combobox_country').contains(document.activeElement)", &refute/1)
+      |> assert_focus(trigger("combobox_fruit"))
+      # Shift+Tab goes back to the last control of the combobox, its clear button.
+      |> press(trigger("combobox_fruit"), "Shift+" <> tab_key())
+      |> assert_focus("#combobox_country [data-part=clear]")
       # Backspace clears a clearable combobox.
       |> press(trigger("combobox_country"), "Backspace")
       |> assert_state("combobox_country", anchor: "", placeholder: true)

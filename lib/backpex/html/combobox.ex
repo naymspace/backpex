@@ -558,10 +558,16 @@ defmodule Backpex.HTML.Combobox do
               </button>
             </span>
           </div>
+          <%!--
+            Browsers make a scrollable element a tab stop. The options are reached with the arrow keys, and Tab has to
+            leave the popup: with the list as a tab stop it would stop there, and the popup closing under it would
+            drop the focus to the body. So the list is no tab stop.
+          --%>
           <div
             id={"#{@id}-listbox"}
             data-part="listbox"
             role="listbox"
+            tabindex="-1"
             aria-multiselectable={@multiple && "true"}
             aria-labelledby={@label_ids}
             aria-label={!@label_ids && @aria_label}
