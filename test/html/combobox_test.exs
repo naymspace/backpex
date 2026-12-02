@@ -431,6 +431,17 @@ defmodule Backpex.HTML.ComboboxTest do
     end
   end
 
+  # Backpex fields and filters take one setting for the search input.
+  describe "search_attrs/1" do
+    test "turns true, false or a number of options into the attributes of the combobox" do
+      assert Combobox.search_attrs(true) == %{searchable: true, search_threshold: 0}
+      assert Combobox.search_attrs(false) == %{searchable: false}
+      assert Combobox.search_attrs(3) == %{searchable: true, search_threshold: 3}
+      assert Combobox.search_attrs(nil) == %{searchable: true, search_threshold: Combobox.default_search_threshold()}
+      assert Combobox.default_search_threshold() == 8
+    end
+  end
+
   describe "select all" do
     @select_all_options [{"A", "a"}, {"B", "b"}, [key: "C", value: "c", disabled: true]]
 

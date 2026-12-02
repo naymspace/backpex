@@ -17,6 +17,14 @@ defmodule Backpex.Fields.MultiSelect do
       The default value is `"No options found"`.
       """,
       type: :string
+    ],
+    searchable_options: [
+      doc: """
+      Whether the popup has a search input that filters the options: `true`, `false`, or the number of options from
+      which it has one. Defaults to 8, so a short list has no search input.
+      """,
+      type: {:or, [:boolean, :non_neg_integer]},
+      default: 8
     ]
   ]
 
@@ -165,6 +173,7 @@ defmodule Backpex.Fields.MultiSelect do
           options={@options}
           multiple
           select_all
+          {Combobox.search_attrs(@field_options[:searchable_options])}
           readonly={@readonly}
           placeholder={@prompt}
           no_results_text={@not_found_text}

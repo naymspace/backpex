@@ -26,6 +26,9 @@ defmodule Backpex.Filters.Select do
         end
       end
 
+  The popup has a search input from eight options. Implement `c:Backpex.Filters.Select.searchable/0` to change that:
+  `true` for a search input in any case, `false` for none, or the number of options from which the popup has one.
+
   > #### `use Backpex.Filters.Select` {: .info}
   >
   > When you `use Backpex.Filters.Select`, the `Backpex.Filters.Select` module will set `@behavior Backpex.Filters.Select`.
@@ -44,6 +47,12 @@ defmodule Backpex.Filters.Select do
   The list of options for the select filter.
   """
   @callback options(assigns :: map()) :: [{String.t() | atom(), String.t() | atom()}]
+
+  @doc """
+  Whether the popup has a search input that filters the options: `true`, `false`, or the number of options from which
+  it has one. Defaults to 8, so a short list has no search input.
+  """
+  @callback searchable :: boolean() | non_neg_integer()
 
   defmacro __using__(_opts) do
     quote do
@@ -77,11 +86,15 @@ defmodule Backpex.Filters.Select do
           assigns
           |> assign(:options, options(assigns))
           |> assign(:prompt, prompt())
+          |> assign(:searchable, searchable())
 
         SelectFilter.render_form(assigns)
       end
 
-      defoverridable type: 1, changeset: 3, query: 4, render: 1, render_form: 1
+      @impl Backpex.Filters.Select
+      def searchable, do: Backpex.HTML.Combobox.default_search_threshold()
+
+      defoverridable type: 1, changeset: 3, query: 4, render: 1, render_form: 1, searchable: 0
     end
   end
 
@@ -103,7 +116,11 @@ defmodule Backpex.Filters.Select do
   attr :prompt, :string, required: true
   attr :errors, :list, default: []
   attr :label, :string, default: nil, doc: "the label of the filter, the accessible name of the combobox"
-  attr :searchable, :boolean, default: false, doc: "whether the popup has a search input"
+
+  attr :searchable, :any,
+    default: nil,
+    doc: "whether the popup has a search input: `true`, `false`, or the number of options from which it has one"
+
   attr :live_resource, :atom, default: nil
 
   def render_form(assigns) do
@@ -116,7 +133,7 @@ defmodule Backpex.Filters.Select do
       size="sm"
       placeholder={to_string(@prompt)}
       clearable
-      searchable={@searchable}
+      {Combobox.search_attrs(@searchable)}
       errors={@errors}
       live_resource={@live_resource}
       aria-label={@label || to_string(@prompt)}

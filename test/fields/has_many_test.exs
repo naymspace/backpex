@@ -170,6 +170,25 @@ defmodule Backpex.Fields.HasManyTest do
       assert document |> LazyHTML.query(~s|input[name="change[tags][]"]|) |> LazyHTML.attribute("value") == ["3"]
     end
 
+    test "has a search input from eight options of the options query, or as searchable_options says" do
+      search? = fn options_count, field_options ->
+        field_options =
+          Map.merge(%{module: HasMany, label: "Tags", display_field: :id, live_resource: TagLive}, field_options)
+
+        [options_count: options_count, field_options: field_options]
+        |> render_tags_form()
+        |> LazyHTML.query("#change_tags-search")
+        |> Enum.any?()
+      end
+
+      # The page of loaded options has two options; the count is the one of the whole options query.
+      refute search?.(7, %{})
+      assert search?.(8, %{})
+      assert search?.(2, %{searchable_options: true})
+      refute search?.(50, %{searchable_options: false})
+      assert search?.(3, %{searchable_options: 3})
+    end
+
     test "renders show more below the options while there are more options to load" do
       refute render_tags_form(show_more: false) |> LazyHTML.query(~s|button[phx-click="show-more"]|) |> Enum.any?()
 

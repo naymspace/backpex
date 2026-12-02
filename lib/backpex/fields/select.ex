@@ -11,9 +11,12 @@ defmodule Backpex.Fields.Select do
       type: {:or, [:string, {:fun, 1}]}
     ],
     searchable_options: [
-      doc: "Whether the select has a search input that filters the options.",
-      type: :boolean,
-      default: false
+      doc: """
+      Whether the popup has a search input that filters the options: `true`, `false`, or the number of options from
+      which it has one. Defaults to 8, so a short list has no search input.
+      """,
+      type: {:or, [:boolean, :non_neg_integer]},
+      default: 8
     ],
     debounce: [
       doc: "Timeout value (in milliseconds), \"blur\" or function that receives the assigns.",
@@ -94,7 +97,7 @@ defmodule Backpex.Fields.Select do
           options={@options}
           placeholder={@prompt}
           clearable={@prompt != nil}
-          searchable={@field_options[:searchable_options] == true}
+          {Combobox.search_attrs(@field_options[:searchable_options])}
           readonly={@readonly}
           translate_error_fun={Backpex.Field.translate_error_fun(@field_options, assigns)}
           help_text={Backpex.Field.help_text(@field_options, assigns)}
@@ -128,7 +131,7 @@ defmodule Backpex.Fields.Select do
           options={@options}
           placeholder={@prompt}
           clearable={@prompt != nil}
-          searchable={@field_options[:searchable_options] == true}
+          {Combobox.search_attrs(@field_options[:searchable_options])}
           size="sm"
           class="min-w-max"
           input_class={[

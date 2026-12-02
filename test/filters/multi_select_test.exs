@@ -157,8 +157,8 @@ defmodule Backpex.Filters.MultiSelectTest do
   describe "render_form/1" do
     @form_options [{"Open", :open}, {"Closed", :closed}, {"Archived", :archived}]
 
-    test "renders a small combobox for multiple values with the prompt and a search input" do
-      document = render_form(prompt: "Select statuses")
+    test "renders a small combobox for multiple values with the prompt" do
+      document = render_form(prompt: "Select statuses", searchable: true)
 
       assert attribute(document, "#filters_status", "phx-hook") == ["BackpexCombobox"]
       assert attribute(document, "#filters_status", "data-multiple") == [""]
@@ -168,6 +168,19 @@ defmodule Backpex.Filters.MultiSelectTest do
 
       [class] = attribute(document, "[data-part=control]", "class")
       assert "input-sm" in String.split(class)
+    end
+
+    # `@form_options` are three options, fewer than the default threshold of eight.
+    test "has the search input the filter asks for" do
+      search_inputs = fn searchable ->
+        [prompt: "Select", searchable: searchable] |> render_form() |> attribute("input[data-part=search]", "id")
+      end
+
+      assert search_inputs.(nil) == []
+      assert search_inputs.(false) == []
+      assert search_inputs.(true) == ["filters_status-search"]
+      assert search_inputs.(3) == ["filters_status-search"]
+      assert search_inputs.(4) == []
     end
 
     test "submits an empty value without a selection, so the filter can be cleared" do

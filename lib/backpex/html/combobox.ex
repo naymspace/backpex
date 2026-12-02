@@ -338,6 +338,18 @@ defmodule Backpex.HTML.Combobox do
     |> render_combobox()
   end
 
+  @doc false
+  # Backpex fields and filters take one setting for the search input: `true`, `false`, or the number of options from
+  # which the popup has one. Returns the matching attributes of the combobox.
+  def search_attrs(nil), do: search_attrs(default_search_threshold())
+  def search_attrs(true), do: %{searchable: true, search_threshold: 0}
+  def search_attrs(false), do: %{searchable: false}
+  def search_attrs(threshold) when is_integer(threshold), do: %{searchable: true, search_threshold: threshold}
+
+  @doc false
+  # A search input pays off when the list is too long to scan.
+  def default_search_threshold, do: 8
+
   defp render_combobox(assigns) do
     ~H"""
     <div class={["fieldset py-0", @class]}>

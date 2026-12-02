@@ -19,7 +19,7 @@ You are an expert at creating fields for Backpex, a Phoenix LiveView admin panel
 | `Backpex.Fields.Textarea` | Multi-line text inputs |
 | `Backpex.Fields.Number` | Numeric values |
 | `Backpex.Fields.Boolean` | Checkboxes / toggles |
-| `Backpex.Fields.Select` | Select with static options (`searchable_options: true` adds a search input) |
+| `Backpex.Fields.Select` | Select with static options (search input from 8 options; `searchable_options: true`, `false` or a number changes that) |
 | `Backpex.Fields.MultiSelect` | Searchable select for multiple values |
 | `Backpex.Fields.Date` | Date picker |
 | `Backpex.Fields.DateTime` | Date and time picker |
@@ -27,7 +27,7 @@ You are an expert at creating fields for Backpex, a Phoenix LiveView admin panel
 | `Backpex.Fields.Currency` | Formatted currency values |
 | `Backpex.Fields.URL` | URLs with link rendering |
 | `Backpex.Fields.Email` | Email addresses |
-| `Backpex.Fields.BelongsTo` | belongs_to associations (`searchable_options: true` adds a search input) |
+| `Backpex.Fields.BelongsTo` | belongs_to associations (search input from 8 options; `searchable_options: true`, `false` or a number changes that) |
 | `Backpex.Fields.HasMany` | has_many associations, searched on the server |
 | `Backpex.Fields.HasManyThrough` | has_many through associations |
 | `Backpex.Fields.InlineCRUD` | Inline editing of embeds_many / embeds_one / has_many |

@@ -29,9 +29,12 @@ defmodule Backpex.Fields.HasManyThrough do
       type: :keyword_list
     ],
     searchable_options: [
-      doc: "Whether the select of the related record has a search input that filters the options.",
-      type: :boolean,
-      default: false
+      doc: """
+      Whether the select of the related record has a search input that filters the options: `true`, `false`, or the number of options from
+      which it has one. Defaults to 8, so a short list has no search input.
+      """,
+      type: {:or, [:boolean, :non_neg_integer]},
+      default: 8
     ],
     options_query: [
       doc: """
@@ -387,7 +390,7 @@ defmodule Backpex.Fields.HasManyThrough do
               owner_key={@owner_key}
               options={@options}
               prompt={@prompt}
-              searchable={@field_options[:searchable_options] == true}
+              searchable={@field_options[:searchable_options]}
               readonly={@readonly}
               live_resource={@live_resource}
             />
@@ -714,7 +717,7 @@ defmodule Backpex.Fields.HasManyThrough do
   attr :owner_key, :atom, required: true
   attr :options, :list, required: true
   attr :prompt, :string, required: true
-  attr :searchable, :boolean, required: true
+  attr :searchable, :any, required: true
   attr :readonly, :boolean, default: false
   attr :live_resource, :atom, required: true
 
@@ -730,8 +733,8 @@ defmodule Backpex.Fields.HasManyThrough do
         field={@form[@owner_key]}
         options={@options}
         placeholder={@prompt}
-        searchable={@searchable}
         readonly={@readonly}
+        {Combobox.search_attrs(@searchable)}
         live_resource={@live_resource}
         aria-labelledby={not @hide_label && @label_id}
         aria-label={@hide_label && @label}

@@ -55,6 +55,14 @@ defmodule Backpex.Fields.HasMany do
       doc: "Limit passed to the query to fetch new items. Set to `nil` to have no limit.",
       type: {:or, [:non_neg_integer, nil]},
       default: 10
+    ],
+    searchable_options: [
+      doc: """
+      Whether the popup has a search input that searches the options on the server: `true`, `false`, or the number of
+      options of the options query from which it has one. Defaults to 8, so a short list has no search input.
+      """,
+      type: {:or, [:boolean, :non_neg_integer]},
+      default: 8
     ]
   ]
 
@@ -166,6 +174,7 @@ defmodule Backpex.Fields.HasMany do
           selected_options={@selected}
           multiple
           on_search="search"
+          searchable={searchable?(@field_options[:searchable_options], assigns[:options_count])}
           phx-target={@myself}
           readonly={@readonly}
           placeholder={@prompt}
@@ -427,6 +436,11 @@ defmodule Backpex.Fields.HasMany do
       end
     end
   end
+
+  # The search runs on the server, so the threshold counts all options of the options query, not the loaded page.
+  defp searchable?(nil, options_count), do: searchable?(Combobox.default_search_threshold(), options_count)
+  defp searchable?(threshold, options_count) when is_integer(threshold), do: (options_count || 0) >= threshold
+  defp searchable?(searchable, _options_count), do: searchable
 
   defp count_options(assigns, opts \\ []) do
     %{field: field, field_options: field_options, options_base_query: query} = assigns
