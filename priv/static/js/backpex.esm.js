@@ -1991,14 +1991,14 @@ var combobox_default = {
       event.preventDefault();
       return;
     }
-    if (target.closest(SELECT_ALL_BUTTONS)) {
-      event.preventDefault();
-      return;
-    }
     const popup = this.part("popup");
     if (!popup?.contains(target)) return;
     const focusable = target.closest(FOCUSABLE);
-    if (!focusable || !popup.contains(focusable)) event.preventDefault();
+    if (!focusable || !popup.contains(focusable)) {
+      event.preventDefault();
+      return;
+    }
+    if (focusable.matches("a[href], button")) event.preventDefault();
   },
   handlePointermove(event) {
     const option = event.target.closest('[data-part="option"]');

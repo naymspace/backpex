@@ -71,6 +71,27 @@ defmodule Backpex.Integration.Fields.BelongsToTest do
     end
   end
 
+  describe "an item whose value is no option" do
+    test "shows the name of the author in the form, not the key", %{conn: conn} do
+      deleted_user = insert(:user, first_name: "Deleted", last_name: "Author", deleted_at: DateTime.utc_now(:second))
+      post = insert(:post, user: deleted_user)
+
+      conn
+      |> visit(~p"/admin/posts/#{post.id}/edit")
+      |> assert_has("#resource-form_user_id [data-part=value-label]", text: "Deleted Author", exact: true)
+      |> refute_has("#resource-form_user_id [data-part=value-label]", text: to_string(deleted_user.id))
+    end
+
+    test "shows the name of the author in the index form, not the key", %{conn: conn} do
+      deleted_user = insert(:user, first_name: "Deleted", last_name: "Author", deleted_at: DateTime.utc_now(:second))
+      post = insert(:post, user: deleted_user)
+
+      conn
+      |> visit(~p"/admin/posts")
+      |> assert_has("#index-form-input-user-#{post.id} [data-part=value-label]", text: "Deleted Author", exact: true)
+    end
+  end
+
   # `Backpex.Test.ProductShortLinksLive` has a BelongsTo field of `Backpex.Test.ShortLink`, whose key is `short_key`.
   describe "a related schema whose key is not id" do
     @combobox "#resource-form_featured_short_link_key"

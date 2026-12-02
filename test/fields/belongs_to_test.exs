@@ -49,6 +49,14 @@ defmodule Backpex.Fields.BelongsToTest do
       assert document |> LazyHTML.query("#change_category_id-anchor") |> LazyHTML.attribute("value") == ["3"]
     end
 
+    # The options query leaves the value out, so the label comes from the related item loaded with the item.
+    test "shows the label of a value that is no option" do
+      item = %{category: %{id: 3, name: "Archived"}}
+      document = render_form([searchable_options: :server, query_limit: 2], value: 3, selected_option: nil, item: item)
+
+      assert document |> LazyHTML.query("[data-part=value-label]") |> LazyHTML.text() == "Archived"
+    end
+
     test "renders show more below the options while there are more options to load" do
       refute [searchable_options: :server, query_limit: 2]
              |> render_form(show_more: false)
@@ -99,7 +107,7 @@ defmodule Backpex.Fields.BelongsToTest do
     end
 
     test "has no search input with searchable_options: false" do
-      document = render_form([], value: 1, queryable: Category, related_key: :id, display_field_form: :name)
+      document = render_form([], value: 1, queryable: Category)
 
       refute document |> LazyHTML.query("#change_category_id-search") |> Enum.any?()
     end
@@ -129,6 +137,7 @@ defmodule Backpex.Fields.BelongsToTest do
           value: %{id: 3},
           live_resource: CategoryLive,
           related_key: :id,
+          display_field_form: :name,
           readonly: false,
           myself: %CID{cid: 1}
         ] ++ Keyword.merge(@search_assigns, selected_option: {"Carl", 3}, show_more: true)
@@ -153,6 +162,8 @@ defmodule Backpex.Fields.BelongsToTest do
         form: Phoenix.Component.to_form(%{"category_id" => value}, as: :change),
         live_resource: CategoryLive,
         owner_key: :category_id,
+        related_key: :id,
+        display_field_form: :name,
         readonly: false,
         hide_label: false,
         myself: %CID{cid: 1}

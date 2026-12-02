@@ -183,7 +183,7 @@ defmodule Backpex.Fields.BelongsTo do
           field={@form[@owner_key]}
           value={selected_value(@form[@owner_key].value, @default_option, @prompt)}
           options={@options}
-          selected_options={@selected_options}
+          selected_options={current_option(assigns) ++ @selected_options}
           on_search={@on_search}
           placeholder={@prompt}
           clearable={@prompt != nil}
@@ -289,7 +289,7 @@ defmodule Backpex.Fields.BelongsTo do
           id={"index-form-input-#{@name}-#{LiveResource.primary_value(@item, @live_resource)}"}
           field={@form[:value]}
           options={@options}
-          selected_options={@selected_options}
+          selected_options={current_option(assigns) ++ @selected_options}
           on_search={@on_search}
           placeholder={@prompt}
           clearable={@prompt != nil}
@@ -439,6 +439,33 @@ defmodule Backpex.Fields.BelongsTo do
   # Like a native select, a select without a prompt has no empty state: without a value it selects its first option.
   defp selected_value(value, {_label, first} = _default_option, nil = _prompt) when value in [nil, ""], do: first
   defp selected_value(value, _default_option, _prompt), do: value
+
+  # The item may have a value that is no option, e.g. an author who was deleted since or one the options query leaves
+  # out. The combobox then takes the label of that value from the related item that was loaded with the item, instead
+  # of showing its key. The options of `@selected_options` come after it, so the label of an option wins.
+  defp current_option(assigns) do
+    %{related_key: related_key, display_field_form: display_field_form} = assigns
+    # The related item has the display field of the views; the one of the form may be computed by the options query.
+    display_field = Map.get(assigns, :display_field, display_field_form)
+
+    related =
+      case assigns do
+        %{value: %{^related_key => _key} = related} -> related
+        %{item: %{} = item, name: name} -> Map.get(item, name)
+        _assigns -> nil
+      end
+
+    case related do
+      %{^related_key => key} ->
+        current_option(key, Map.get(related, display_field_form) || Map.get(related, display_field))
+
+      _not_loaded ->
+        []
+    end
+  end
+
+  defp current_option(key, label) when is_nil(key) or is_nil(label), do: []
+  defp current_option(key, label), do: [{label, key}]
 
   defp display_field_form({_name, field_options} = _field, display_field) do
     Map.get(field_options, :display_field_form, display_field)
