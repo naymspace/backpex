@@ -27,9 +27,9 @@ You are an expert at creating fields for Backpex, a Phoenix LiveView admin panel
 | `Backpex.Fields.Currency` | Formatted currency values |
 | `Backpex.Fields.URL` | URLs with link rendering |
 | `Backpex.Fields.Email` | Email addresses |
-| `Backpex.Fields.BelongsTo` | belongs_to associations (search input from 8 options; `searchable_options: true`, `false` or a number changes that) |
-| `Backpex.Fields.HasMany` | has_many associations, searched on the server |
-| `Backpex.Fields.HasManyThrough` | has_many through associations |
+| `Backpex.Fields.BelongsTo` | belongs_to associations (search input from 8 options; `searchable_options: true`, `false` or a number changes that; `server_search: true` with `query_limit: 20` loads 20 options at a time and searches them on the server, for large tables) |
+| `Backpex.Fields.HasMany` | has_many associations, searched on the server (`server_search: false` loads every option) |
+| `Backpex.Fields.HasManyThrough` | has_many through associations (`searchable_options` and `server_search` as for `BelongsTo`) |
 | `Backpex.Fields.InlineCRUD` | Inline editing of embeds_many / embeds_one / has_many |
 | `Backpex.Fields.Upload` | File uploads |
 
