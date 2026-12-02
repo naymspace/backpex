@@ -69,7 +69,7 @@ defmodule Demo.MixProject do
       # application
       {:backpex, path: "../."},
       {:phoenix_ecto, "~> 4.0"},
-      {:igniter, "~> 0.8"},
+      {:igniter, "~> 0.9"},
       {:igniter_js, "~> 0.5"},
       {:ecto_sql, "~> 3.1"},
       {:postgrex, ">= 0.0.0"},
