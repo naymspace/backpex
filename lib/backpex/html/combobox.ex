@@ -112,6 +112,17 @@ defmodule Backpex.HTML.Combobox do
   the popup announces what it found in a live region: `results_text` with the number of options, `no_results_text`,
   or `loading_text` while the server is searching.
 
+  ## Showing the number of selected values
+
+  The control of a `multiple` combobox shows a badge for every selected value and grows with them. With
+  `display="count"`, it shows how many values are selected instead, e.g. "3 selected", and keeps its height: for a
+  combobox with little room, like a filter. The text after the number is `selected_count_label`. The popup still marks
+  the selected options.
+
+      <.combobox field={@form[:tags]} label="Tags" options={@tags} multiple display="count" />
+
+  A disabled or readonly combobox shows the badges in any case, as its popup doesn't open.
+
   ## Select all
 
   With `select_all`, the popup of a `multiple` combobox without `max` shows the number of selected values and two
@@ -279,6 +290,14 @@ defmodule Backpex.HTML.Combobox do
   attr :deselect_all_label, :string, default: nil, doc: "text of the button that deselects all options"
   attr :selected_count_label, :string, default: nil, doc: "text after the number of selected values, e.g. `selected`"
 
+  attr :display, :string,
+    default: "badges",
+    values: ~w(badges count),
+    doc: """
+    how the control of a `multiple` combobox shows the selection: a badge per value, or with `count` the number of
+    selected values followed by `selected_count_label`
+    """
+
   attr :disabled, :boolean, default: false, doc: "not interactive, and the value is not submitted"
   attr :readonly, :boolean, default: false, doc: "not interactive, but the value is submitted"
 
@@ -348,6 +367,7 @@ defmodule Backpex.HTML.Combobox do
     |> assign(:interactive, not assigns.disabled and not assigns.readonly)
     |> assign(:select_all, select_all?(assigns))
     |> assign(:select_all_state, select_all_state(options, selected_values))
+    |> assign_count_display()
     |> assign(:show_search, show_search?(assigns, length(options)))
     |> assign_announces()
     |> assign(:form, form)
@@ -451,9 +471,10 @@ defmodule Backpex.HTML.Combobox do
               and removes badges, so such an id could point to a badge the hook removed and leave an empty element.
               Keep this markup in sync with the badge template below.
             --%>
+            <span :if={@count_display} data-part="value-count" class="truncate" hidden={@selected == []} phx-no-format><span data-part="value-count-number">{length(@selected)}</span> {@selected_count_label}</span>
             <span
               :for={option <- @selected}
-              :if={@multiple}
+              :if={@multiple and not @count_display}
               data-part="badge"
               data-value={option.value}
               class={badge_class(@size, @interactive)}
@@ -687,7 +708,7 @@ defmodule Backpex.HTML.Combobox do
           The hook clones this badge for a new value, so the server renders the badges of the selection exactly as the
           hook does and the patch after a change does not alter them.
         --%>
-        <template :if={@multiple and @interactive} data-part="badge-template">
+        <template :if={@multiple and @interactive and not @count_display} data-part="badge-template">
           <span data-part="badge" data-value="" class={badge_class(@size, true)}>
             <span data-part="badge-label" class="truncate"></span>
             <span data-part="badge-remove" aria-hidden="true" class={badge_remove_class()}>
@@ -806,6 +827,12 @@ defmodule Backpex.HTML.Combobox do
       count when count == length(selectable) -> :all
       _count -> :some
     end
+  end
+
+  # Whether the control shows the number of selected values instead of a badge for each. Not without a popup, where
+  # the count would be all that is left of the selection.
+  defp assign_count_display(assigns) do
+    assign(assigns, :count_display, assigns.multiple and assigns.display == "count" and assigns.interactive)
   end
 
   # Whether the popup has something to tell about its options: what a search found, or that the server loads them.

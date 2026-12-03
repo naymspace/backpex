@@ -611,6 +611,54 @@ defmodule Backpex.HTML.ComboboxTest do
     end
   end
 
+  describe "display" do
+    test "count shows the number of selected values instead of a badge for each" do
+      doc = render_combobox(options: ~w(a b c), value: ~w(a c), multiple: true, display: "count")
+
+      assert texts(doc, "#choice-value [data-part=value-count]") == ["2 selected"]
+      assert texts(doc, "[data-part=value-count-number]") == ["2"]
+      assert attribute(doc, "[data-part=value-count]", "hidden") == []
+      assert attribute(doc, "[data-part=placeholder]", "hidden") == [""]
+      assert count(doc, "[data-part=badge]") == 0
+      assert count(doc, "[data-part=badge-template]") == 0
+      # The popup marks the selected options, and the form submits them as before.
+      assert attribute(doc, "[role=option][aria-selected=true]", "data-value") == ~w(a c)
+      assert attribute(doc, "[data-part=inputs] input[type=hidden]", "value") == ~w(a c)
+      # The name of the trigger ends with the value, which is the count.
+      assert attribute(doc, "#choice-trigger", "aria-labelledby") == ["choice-value"]
+    end
+
+    test "count shows the placeholder while nothing is selected, and takes the text of selected_count_label" do
+      doc =
+        render_combobox(
+          options: ~w(a b),
+          value: [],
+          multiple: true,
+          display: "count",
+          selected_count_label: "ausgewählt"
+        )
+
+      assert attribute(doc, "[data-part=value-count]", "hidden") == [""]
+      assert texts(doc, "[data-part=value-count]") == ["0 ausgewählt"]
+      assert attribute(doc, "[data-part=placeholder]", "hidden") == []
+    end
+
+    test "count only applies to a multiple combobox that opens, as nothing else would show the values" do
+      badges = fn opts ->
+        doc = render_combobox([options: ~w(a b), value: ~w(a b), multiple: true, display: "count"] ++ opts)
+        {count(doc, "[data-part=badge]"), count(doc, "[data-part=value-count]")}
+      end
+
+      assert badges.([]) == {0, 1}
+      assert badges.(readonly: true) == {2, 0}
+      assert badges.(disabled: true) == {2, 0}
+
+      doc = render_combobox(options: ~w(a b), value: "a", display: "count")
+      assert count(doc, "[data-part=value-count]") == 0
+      assert texts(doc, "[data-part=value-label]") == ["a"]
+    end
+  end
+
   describe "attributes" do
     test "maps sizes to full daisyUI class names" do
       for size <- ~w(xs sm md lg xl) do

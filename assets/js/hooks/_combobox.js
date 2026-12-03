@@ -338,6 +338,15 @@ export default {
       return
     }
 
+    // With `display="count"`, the control shows how many values are selected
+    // instead of a badge per value.
+    const count = this.part('value-count')
+    if (count) {
+      count.hidden = values.length === 0
+      this.part('value-count-number').textContent = String(values.length)
+      return
+    }
+
     const container = this.part('value')
     const template = this.part('badge-template')
     if (!container || !template) return
@@ -837,7 +846,9 @@ export default {
       case 'Delete':
         if (!onTrigger) return
         event.preventDefault()
-        if (this.isMultiple()) this.setSelection(this.selectedValues().slice(0, -1))
+        // Removes the last badge. Without badges there is no last value to
+        // see, so the key clears the selection like the clear button.
+        if (this.isMultiple() && !this.part('value-count')) this.setSelection(this.selectedValues().slice(0, -1))
         else if (this.part('clear')) this.setSelection([])
         return
       default:

@@ -21,6 +21,8 @@ defmodule Backpex.Filters.MultiSelect do
         ]
       end
 
+  The control shows how many values are selected, e.g. "3 selected", and the popup marks them.
+
   The popup has a search input from eight options. Implement `c:Backpex.Filters.Select.searchable/0` to change that:
   `true` for a search input in any case, `false` for none, or the number of options from which the popup has one.
 
@@ -115,6 +117,7 @@ defmodule Backpex.Filters.MultiSelect do
       value={@value}
       options={@options}
       multiple
+      display="count"
       size="sm"
       class="mt-2"
       placeholder={to_string(@prompt)}

@@ -380,6 +380,20 @@ describe('BackpexCombobox events', () => {
     expect(calls).toEqual([])
   })
 
+  test('renderSelection writes the number of values instead of badges into a control that counts them', () => {
+    const hook = mountHook({ 'phx-hook': 'BackpexCombobox', 'data-multiple': '' })
+    const placeholder = { hidden: false }
+    const count = { hidden: true }
+    const number = { textContent: '0' }
+    hook.part = (name) => ({ placeholder, 'value-count': count, 'value-count-number': number })[name] ?? null
+
+    hook.renderSelection(['a', 'b'])
+    expect([placeholder.hidden, count.hidden, number.textContent]).toEqual([true, false, '2'])
+
+    hook.renderSelection([])
+    expect([placeholder.hidden, count.hidden, number.textContent]).toEqual([false, true, '0'])
+  })
+
   test('a printable key on the trigger of an open popup moves the focus to the search input', () => {
     const hook = mountHook({ 'phx-hook': 'BackpexCombobox' })
     const trigger = {}

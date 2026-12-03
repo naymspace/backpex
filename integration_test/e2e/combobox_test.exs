@@ -337,6 +337,37 @@ defmodule Backpex.E2E.ComboboxTest do
   end
 
   describe "multiple selection" do
+    test "shows the number of selected values instead of badges with display=count", %{conn: conn} do
+      id = "counted"
+      # `[text the control shows, number of badges, whether the placeholder is shown]`
+      control = """
+      ((root) => [
+        root.querySelector('[data-part=value]').innerText.trim(),
+        root.querySelectorAll('[data-part=badge]').length,
+        !root.querySelector('[data-part=placeholder]').hidden
+      ])(document.getElementById('#{id}'))
+      """
+
+      conn
+      |> visit_fixture()
+      |> evaluate(control, &assert(&1 == ["1 selected", 0, false]))
+      |> open(id)
+      |> click(option(id, "b"))
+      |> assert_state(id, values: ["a", "b"], selected: ["a", "b"])
+      |> evaluate(control, &assert(&1 == ["2 selected", 0, false]))
+      # The value is part of the name of the trigger.
+      |> assert_has("#{trigger(id)}[aria-labelledby='#{id}-trigger #{id}-value']")
+      |> click(option(id, "a"))
+      |> assert_state(id, values: ["b"])
+      |> evaluate(control, &assert(&1 == ["1 selected", 0, false]))
+      # Without badges there is no last value to remove, so Backspace clears the selection like the clear button.
+      |> click(option(id, "c"))
+      |> assert_state(id, values: ["b", "c"])
+      |> press(trigger(id), "Backspace")
+      |> assert_state(id, values: [], selected: [])
+      |> evaluate(control, &assert(&1 == ["Select options...", 0, true]))
+    end
+
     test "toggles values, respects max and removes them by badge, Backspace and clear", %{conn: conn} do
       id = "combobox_tags"
 

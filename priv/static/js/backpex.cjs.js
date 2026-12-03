@@ -1701,6 +1701,12 @@ var combobox_default = {
       valueLabel.textContent = values.length === 0 ? "" : this.label(values[0]);
       return;
     }
+    const count = this.part("value-count");
+    if (count) {
+      count.hidden = values.length === 0;
+      this.part("value-count-number").textContent = String(values.length);
+      return;
+    }
     const container = this.part("value");
     const template = this.part("badge-template");
     if (!container || !template) return;
@@ -2118,7 +2124,7 @@ var combobox_default = {
       case "Delete":
         if (!onTrigger) return;
         event.preventDefault();
-        if (this.isMultiple()) this.setSelection(this.selectedValues().slice(0, -1));
+        if (this.isMultiple() && !this.part("value-count")) this.setSelection(this.selectedValues().slice(0, -1));
         else if (this.part("clear")) this.setSelection([]);
         return;
       default:

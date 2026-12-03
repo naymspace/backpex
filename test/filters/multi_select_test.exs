@@ -193,7 +193,9 @@ defmodule Backpex.Filters.MultiSelectTest do
     test "selects the options of the values and submits them" do
       document = render_form(prompt: "Select statuses", value: ["open", "archived"])
 
-      assert texts(document, "[data-part=badge-label]") == ["Open", "Archived"]
+      # The control shows how many values are selected, the popup which ones.
+      assert texts(document, "[data-part=value-count]") == ["2 selected"]
+      assert document |> LazyHTML.query("[data-part=badge]") |> Enum.empty?()
       assert texts(document, "[role=option][aria-selected=true]") == ["Open", "Archived"]
       assert attribute(document, ~s|input[name="filters[status][]"]|, "value") == ["open", "archived"]
     end

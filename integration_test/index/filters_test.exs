@@ -121,7 +121,8 @@ defmodule Backpex.Integration.Index.FiltersTest do
         text: "#{alice.first_name} #{alice.last_name}"
       )
       |> set_combobox("filters[user_id]", [alice.id])
-      |> assert_has("#filter-form_user_id [data-part=badge-label]", text: "Alice Smith", exact: true)
+      |> assert_has("#filter-form_user_id [data-part=value-count]", text: "1 selected", exact: true)
+      |> assert_has("#filter-form_user_id [role=option][aria-selected=true]", text: "Alice Smith", exact: true)
       |> assert_has("table tbody tr", count: 1)
       |> assert_has("td", text: "Alice Post")
       |> refute_has("td", text: "Bob Post")

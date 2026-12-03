@@ -64,7 +64,7 @@ defmodule Backpex.E2E.A11yTest do
     |> press("#filter-form_user_id-trigger", "Enter")
     |> assert_has("#filter-form_user_id-listbox [role=option]", count: 3)
     |> click("#filter-form_user_id-listbox [role=option][data-value='#{post.user_id}']")
-    |> assert_has("#filter-form_user_id [data-part=badge]", count: 1)
+    |> assert_has("#filter-form_user_id [data-part=value-count]", text: "1 selected", exact: true)
     |> assert_a11y()
     |> press("#filter-form_user_id-search", "Escape")
     |> press("#filter-form_category_id-trigger", "Enter")

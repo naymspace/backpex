@@ -290,12 +290,14 @@ defmodule Backpex.E2E.SelectFieldsTest do
       # The menu of the dropdown is focusable; a click on an option must not move the focus to it.
       |> click(option(id, post.user_id))
       |> assert_has("table tbody tr", count: 1)
-      |> assert_has(badges(id), count: 1)
+      # The control of the filter shows the number of selected values, not a badge for each.
+      |> assert_has("##{id} [data-part=value-count]", text: "1 selected", exact: true)
+      |> refute_has(badges(id))
       |> assert_has("#{trigger(id)}[aria-expanded=true]")
       |> assert_has("#filter-dropdown.dropdown-open")
       |> click(option(id, other_post.user_id))
       |> assert_has("table tbody tr", count: 2)
-      |> assert_has(badges(id), count: 2)
+      |> assert_has("##{id} [data-part=value-count]", text: "2 selected", exact: true)
       |> evaluate("decodeURIComponent(window.location.search)", fn search ->
         assert search =~ "filters[user_id][]=#{post.user_id}"
         assert search =~ "filters[user_id][]=#{other_post.user_id}"

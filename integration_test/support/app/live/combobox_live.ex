@@ -437,6 +437,18 @@ defmodule Backpex.Test.ComboboxLive do
           />
         </div>
 
+        <%!-- Shows the number of selected values instead of a badge per value. --%>
+        <.combobox
+          id="counted"
+          name="counted"
+          value={["a"]}
+          options={@simple}
+          multiple
+          display="count"
+          clearable
+          aria-label="Counted"
+        />
+
         <button id="open-modal" type="button" class="btn btn-sm" phx-click="open-modal">Open Backpex modal</button>
         <%!-- The Backpex modal closes on Escape through a window keydown listener. --%>
         <Backpex.HTML.Layout.modal
