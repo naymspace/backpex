@@ -42,8 +42,6 @@ defmodule Backpex.Test.PostRelationOptionsLive do
         options_query: fn query, _assigns -> order_by(query, [user], user.first_name) end,
         server_search: true,
         query_limit: 2,
-        # The tests have fewer options than the default threshold of the search input.
-        searchable_options: true,
         index_editable: true,
         live_resource: Backpex.Test.UserLive
       },

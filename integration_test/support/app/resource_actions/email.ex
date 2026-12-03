@@ -20,8 +20,6 @@ defmodule Backpex.Test.ResourceActions.Email do
         module: Backpex.Fields.MultiSelect,
         label: "Users",
         options: fn _assigns -> [{"Alex", "user_id_alex"}, {"Bob", "user_id_bob"}] end,
-        # Two options are fewer than the default threshold for the search input, which the tests use.
-        searchable_options: true,
         type: {:array, :string}
       },
       text: %{module: Backpex.Fields.Textarea, label: "Text", type: :string}

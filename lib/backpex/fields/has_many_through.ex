@@ -40,10 +40,9 @@ defmodule Backpex.Fields.HasManyThrough do
     server_search: [
       doc: """
       Whether the select of the related record loads `query_limit` options at a time, searches them on the server by
-      the `display_field_form`, or the `display_field` if it has none, and loads further options with "Show more",
-      instead of loading every option of the `options_query` and filtering them in the browser. Set it for a relation
-      with many records. The pages follow the order of the `options_query`, so give it an `order_by` for pages that neither overlap nor
-      skip options.
+      the `display_field` and loads further options with "Show more", instead of loading every option of the
+      `options_query` and filtering them in the browser. Set it for a relation with many records. The pages follow the
+      order of the `options_query`, so give it an `order_by` for pages that neither overlap nor skip options.
       """,
       type: :boolean,
       default: false
@@ -199,7 +198,7 @@ defmodule Backpex.Fields.HasManyThrough do
 
   # How the field reads its options, see `Backpex.Fields.OptionsQuery.list/3`.
   defp options_opts(%{field_options: field_options, association: association} = assigns) do
-    display_field = Map.get(field_options, :display_field_form, Map.get(field_options, :display_field))
+    display_field = field_options.display_field
 
     [
       repo: assigns.live_resource.adapter_config(:repo),

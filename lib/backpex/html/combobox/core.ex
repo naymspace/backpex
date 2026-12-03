@@ -142,8 +142,7 @@ defmodule Backpex.HTML.Combobox.Core do
   def count_display?(assigns), do: assigns.multiple and assigns.display == "count" and assigns.interactive
 
   @doc """
-  The number of options, counting the options of groups. Backpex's fields and filters show a search input from a
-  number of options.
+  The number of options, counting the options of groups.
   """
   def option_count(options), do: options |> normalize_options() |> index_entries() |> flat_options() |> length()
 

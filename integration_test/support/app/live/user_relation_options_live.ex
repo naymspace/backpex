@@ -50,8 +50,6 @@ defmodule Backpex.Test.UserRelationOptionsLive do
         end,
         server_search: true,
         query_limit: 2,
-        # The tests have fewer options than the default threshold of the search input.
-        searchable_options: true,
         pivot_fields: [
           type: %{
             module: Backpex.Fields.Select,

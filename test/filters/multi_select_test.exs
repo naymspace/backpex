@@ -170,7 +170,6 @@ defmodule Backpex.Filters.MultiSelectTest do
       assert "input-sm" in String.split(class)
     end
 
-    # `@form_options` are three options, fewer than the default threshold of eight.
     test "has the search input the filter asks for" do
       search_inputs = fn searchable ->
         [prompt: "Select", searchable: searchable] |> render_form() |> attribute("input[data-part=search]", "id")

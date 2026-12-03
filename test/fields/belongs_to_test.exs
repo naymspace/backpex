@@ -54,7 +54,7 @@ defmodule Backpex.Fields.BelongsToTest do
       assert document |> LazyHTML.query("#change_category_id-anchor") |> LazyHTML.attribute("value") == ["3"]
     end
 
-    # The combobox only knows the loaded page, so the threshold counts the options of the options query.
+    # With server search the combobox only knows the loaded page, so only a search reaches the other options.
     test "always has a search input, whatever the number of options" do
       document = render_form([server_search: true], value: 1, options: [{"Carl", 3}])
 
