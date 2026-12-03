@@ -634,9 +634,12 @@ defmodule Backpex.E2E.ComboboxTest do
       |> press(input(id), "Escape")
       |> assert_has(input(id), value: "")
       |> assert_has("#changes", text: "Changes: 4")
-      # A click on the input opens all suggestions; choosing one toggles it and keeps the popup open for the next.
+      # A click on the input opens all suggestions, followed by the values that are no option; choosing one toggles it
+      # and keeps the popup open for the next.
       |> click(input(id))
       |> assert_has("#{input(id)}[aria-expanded=true]")
+      |> assert_has("#{option(id, "Wasser")}[aria-selected=true]")
+      |> assert_has("#{option(id, "Mull")}[aria-selected=true]")
       |> click(option(id, "Müll"))
       |> assert_state(id, values: ~w(Wasser Datenschutz Mull power Müll))
       |> assert_has("#{input(id)}[aria-expanded=true]")
@@ -644,6 +647,10 @@ defmodule Backpex.E2E.ComboboxTest do
       |> click(option(id, "Müll"))
       |> assert_state(id, values: ~w(Wasser Datenschutz Mull power))
       |> assert_status(id, "Müll removed")
+      # A value that is no option is deselected in the list as well.
+      |> click(option(id, "Wasser"))
+      |> assert_state(id, values: ~w(Datenschutz Mull power))
+      |> assert_status(id, "Wasser removed")
     end
 
     test "adds the texts before a separator, stops at max and removes values with their buttons", %{conn: conn} do

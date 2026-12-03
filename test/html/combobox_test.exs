@@ -637,7 +637,7 @@ defmodule Backpex.HTML.ComboboxTest do
     end
 
     test "is a plain text input without suggestions, which needs no popup" do
-      doc = render_tags(options: [], label: "Tags")
+      doc = render_tags(options: [], value: ~w(a), label: "Tags")
 
       assert count(doc, "[data-part=popup]") == 0
 
@@ -688,8 +688,14 @@ defmodule Backpex.HTML.ComboboxTest do
                ["Remove new", "Remove A", "Remove Other label"]
 
       assert attribute(doc, "button[data-part=badge-remove]", "type") == ~w(button button button)
-      # Values that are no option are not listed as options.
-      assert options(doc) == [{"choice-option-0", "a", "A", false}]
+      # Values that are no option are listed after the options, so the popup shows the whole selection.
+      assert options(doc) == [
+               {"choice-option-0", "a", "A", false},
+               {"choice-option-1", "new", "new", false},
+               {"choice-option-2", "other", "Other label", false}
+             ]
+
+      assert attribute(doc, "[data-part=option]", "aria-selected") == ~w(true true true)
       assert submitted_params(doc) == %{"choice" => ~w(new a other)}
       # The hook names the buttons it adds from the same text.
       assert attribute(doc, "#choice", "data-remove-label") == ["Remove %{value}"]

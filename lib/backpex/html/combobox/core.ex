@@ -36,14 +36,23 @@ defmodule Backpex.HTML.Combobox.Core do
     raise ArgumentError, "Backpex.HTML.Combobox.#{component}/1 requires an id when no field is given"
   end
 
-  def prepare(assigns, _component, multiple) do
+  def prepare(assigns, component, multiple) do
     assigns =
       assigns
       |> assign_new(:name, fn -> nil end)
       |> assign_new(:value, fn -> nil end)
 
     selected_values = selected_values(assigns.value, multiple)
-    entries = assigns.options |> normalize_options() |> index_entries()
+    normalized = normalize_options(assigns.options)
+
+    # A tags input lists its values that are no option after the options, so its popup shows the whole selection, and
+    # a value can be deselected there like a suggestion.
+    normalized =
+      if component == :tags_input,
+        do: normalized ++ value_options(normalized, selected_values, assigns.selected_options),
+        else: normalized
+
+    entries = index_entries(normalized)
     options = flat_options(entries)
     lookup = option_lookup(options, assigns.selected_options)
     {aria, rest} = Map.split_with(assigns.rest, fn {key, _value} -> String.starts_with?("#{key}", "aria-") end)
@@ -670,6 +679,17 @@ defmodule Backpex.HTML.Combobox.Core do
     case Enum.filter(ids, & &1) do
       [] -> nil
       ids -> Enum.join(ids, " ")
+    end
+  end
+
+  # The selected values that are no option, as options labelled by `selected_options` or by the value itself.
+  defp value_options(normalized, selected_values, selected_options) do
+    known = normalized |> index_entries() |> flat_options() |> MapSet.new(& &1.value)
+    labelled = (selected_options || []) |> normalize_options() |> index_entries() |> flat_options()
+    labels = Map.new(labelled, &{&1.value, &1})
+
+    for value <- selected_values, not MapSet.member?(known, value) do
+      {:option, Map.get(labels, value, %{label: value, value: value, disabled: false})}
     end
   end
 

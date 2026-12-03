@@ -736,7 +736,8 @@ defmodule Backpex.HTML.Combobox do
   Enter adds the active option or the text, and Escape closes the popup, or clears the text when it is closed. Choosing
   an option that is selected removes it. Without `options` there is no popup, and the input is a plain text input.
 
-  A value that was added is submitted like any other value. Pass labels for values that are no option in
+  A value that was added is submitted like any other value, and the popup lists the values that are no option after
+  the options, where they can be deselected like a suggestion. Pass labels for values that are no option in
   `selected_options`; other values show as they are. See the module documentation for the options formats, the events
   and the form integration.
   """
@@ -820,7 +821,8 @@ defmodule Backpex.HTML.Combobox do
 
     assigns =
       assigns
-      |> assign(:popup, assigns.interactive and assigns.entries != [])
+      # Only suggestions make a popup; the values alone are the buttons above the input.
+      |> assign(:popup, assigns.interactive and Core.option_count(assigns.options) > 0)
       |> assign(:create_prefix, create_prefix)
       |> assign(:create_suffix, create_suffix)
       |> assign(:remove_label, remove_label)
