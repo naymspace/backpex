@@ -382,9 +382,42 @@ jobs:
       - name: Install node dependencies
         run: bun install --frozen-lockfile
 
+      - name: Set the week of the system library cache
+        # A new cache every week picks up the packages Ubuntu has updated since.
+        run: echo "APT_CACHE_WEEK=$(date -u +%G-%V)" >> "$GITHUB_ENV"
+
+      - name: Restore the system libraries of the browser
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: apt-cache
+        with:
+          path: ~/apt-archives
+          key: ${{ runner.os }}-${{ env.RUNNER_IMAGE }}-apt-${{ matrix.browser }}-${{ env.PLAYWRIGHT_VERSION }}-${{ env.APT_CACHE_WEEK }}
+          restore-keys: ${{ runner.os }}-${{ env.RUNNER_IMAGE }}-apt-${{ matrix.browser }}-${{ env.PLAYWRIGHT_VERSION }}-
+
       - name: Install the system libraries of the browser
-        # Unlike Chromium's, they are not part of the runner image, so this runs with a cached browser as well.
-        run: bun x playwright install-deps ${{ matrix.browser }}
+        # Unlike Chromium's, they are not part of the runner image, so this runs with a cached browser as well. The
+        # download of the packages from the Ubuntu mirror (about 190 for WebKit) sometimes took more than 5 minutes
+        # instead of less than one, so apt gets the packages of the cache and downloads only those it lacks.
+        run: |
+          mkdir -p ~/apt-archives
+          find ~/apt-archives -name '*.deb' -exec sudo cp -t /var/cache/apt/archives {} +
+          bun x playwright install-deps ${{ matrix.browser }}
+
+      - name: Collect the system libraries of the browser for the cache
+        # Only `develop` saves the cache, which every pull request and the merge queue can restore. `autoclean` removes
+        # the packages of the restored cache that Ubuntu has replaced.
+        if: github.ref == 'refs/heads/develop' && steps.apt-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get autoclean
+          rm -f ~/apt-archives/*.deb
+          cp /var/cache/apt/archives/*.deb ~/apt-archives
+
+      - name: Save the system libraries of the browser
+        if: github.ref == 'refs/heads/develop' && steps.apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/apt-archives
+          key: ${{ steps.apt-cache.outputs.cache-primary-key }}
 
       - name: Install Playwright browser
         if: steps.playwright-cache.outputs.cache-hit != 'true'
