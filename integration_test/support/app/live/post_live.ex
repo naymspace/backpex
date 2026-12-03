@@ -55,7 +55,16 @@ defmodule Backpex.Test.PostLive do
           %{label: "1-99", values: fn -> %{"start" => 1, "end" => 99} end}
         ]
       },
-      inserted_at: %{module: DateTimeRange, label: "Created at"},
+      inserted_at: %{
+        module: DateTimeRange,
+        label: "Created at",
+        presets: [
+          %{
+            label: "Last 7 Days",
+            values: fn -> %{"start" => Date.add(Date.utc_today(), -7), "end" => Date.utc_today()} end
+          }
+        ]
+      },
       published: %{module: PostPublished, label: "Published?", default: ["published"]}
     ]
   end

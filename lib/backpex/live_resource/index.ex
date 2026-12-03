@@ -481,6 +481,8 @@ defmodule Backpex.LiveResource.Index do
   defp apply_filter_change(socket, new_filters) do
     %{live_resource: live_resource, query_options: query_options, params: params} = socket.assigns
 
+    new_filters = drop_form_params(new_filters)
+
     to =
       Router.get_path(
         socket,
@@ -496,6 +498,20 @@ defmodule Backpex.LiveResource.Index do
     |> LiveView.push_patch(to: to)
     |> noreply()
   end
+
+  # The filter form sends params of LiveView next to the filter values: `_unused_<name>` for every input the admin has
+  # not used yet and the `_persistent_id` of `inputs_for`, for a range filter both inside its map. They describe the
+  # form and are no filter values, so a filter change neither patches them into the URL nor persists them, and drops
+  # the ones the current URL or the persisted filters carry.
+  defp drop_form_params(%{} = params) when not is_struct(params) do
+    for {key, value} <- params, not form_param?(key), into: %{}, do: {key, drop_form_params(value)}
+  end
+
+  defp drop_form_params(value), do: value
+
+  defp form_param?("_unused_" <> _name), do: true
+  defp form_param?("_persistent_id"), do: true
+  defp form_param?(_key), do: false
 
   # The filter params of the current URL or persisted filters without values that failed to cast to their filter's
   # type, so a filter change neither carries nor persists them again.
