@@ -1605,7 +1605,8 @@ var combobox_default = {
       }
       this.filterOptions();
       const active = this.activeOption();
-      this.setActive(active && this.isNavigable(active) ? this.activeValue : this.defaultActiveValue(), { scroll: false });
+      const fallback = this.awaitsResults() ? null : this.defaultActiveValue();
+      this.setActive(active && this.isNavigable(active) ? this.activeValue : fallback, { scroll: false });
       this.startPositioning();
     }
     this.el.toggleAttribute("data-loading", this.searchPending);
@@ -2155,6 +2156,7 @@ var combobox_default = {
     }
     this.announces = true;
     if (this.isServerSearch()) {
+      this.setActive(null);
       clearTimeout(this.searchTimer);
       const debounce = parseInt(this.el.dataset.searchDebounce, 10);
       this.searchTimer = setTimeout(() => this.pushSearch(query), Number.isNaN(debounce) ? 0 : debounce);
@@ -2216,6 +2218,14 @@ var combobox_default = {
     this.el.toggleAttribute("data-loading", pending);
     this.part("listbox")?.toggleAttribute("aria-busy", pending);
     if (this.isOpen) this.filterOptions();
+    if (!pending && this.isOpen && this.activeValue === null && !this.awaitsResults()) {
+      this.setActive(this.defaultActiveValue(), { scroll: false });
+    }
+  },
+  // Whether the server has not yet answered the typed query: the search waits
+  // for its debounce or for the reply.
+  awaitsResults() {
+    return this.isServerSearch() && (this.searchPending || this.query !== this.lastPushedQuery);
   },
   resetQuery() {
     clearTimeout(this.searchTimer);

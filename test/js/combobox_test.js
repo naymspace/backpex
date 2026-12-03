@@ -284,6 +284,91 @@ describe('BackpexCombobox server search', () => {
     expect(hook.el.hasAttribute('data-loading')).toBe(false)
   })
 
+  // An open popup whose listbox shows the given options, with a search input
+  // that Enter is pressed in. Returns a function that replaces the options, as
+  // a patch with search results does.
+  function openWithOptions (hook, values) {
+    let rows = []
+    const listbox = { querySelectorAll: () => rows, toggleAttribute () {} }
+    const search = { value: '', getAttribute: () => 'combobox', setAttribute () {}, removeAttribute () {} }
+    const popup = { matches: () => true, showPopover () {} }
+    hook.part = (name) => ({ listbox, search, popup })[name] ?? null
+    hook.startPositioning = () => {}
+    hook.isOpen = true
+
+    const show = (values) => {
+      rows = values.map((value) => ({
+        id: `person-option-${value}`,
+        hidden: false,
+        dataset: { part: 'option', value, label: value },
+        getAttribute: () => null,
+        setAttribute () {},
+        removeAttribute () {},
+        hasAttribute: () => false,
+        closest: () => null,
+        toggleAttribute () {},
+        scrollIntoView () {}
+      }))
+    }
+    show(values)
+
+    hook.chosen = []
+    hook.choose = (option) => hook.chosen.push(option?.dataset.value ?? null)
+    hook.pressEnter = () => hook.handleKeydown({ key: 'Enter', target: search, preventDefault () {} })
+    return show
+  }
+
+  async function settle () {
+    await Promise.resolve()
+    await Promise.resolve()
+  }
+
+  test('Enter chooses no option of the previous query while the search waits for its results', async () => {
+    const hook = mountHook({ 'data-on-search': 'search', 'phx-hook': 'BackpexCombobox' })
+    const show = openWithOptions(hook, ['alice', 'bob'])
+    hook.setActive('alice')
+
+    // Within the debounce.
+    hook.search('bo')
+    hook.pressEnter()
+
+    // While the server searches; LiveView patches the results before it resolves the push.
+    runTimers()
+    hook.pressEnter()
+    show(['bob'])
+    hook.updated()
+    hook.pressEnter()
+    expect(hook.chosen).toEqual([null, null, null])
+
+    hook.pushes[0].resolve()
+    await settle()
+    hook.pressEnter()
+    expect(hook.chosen).toEqual([null, null, null, 'bob'])
+  })
+
+  test('the reply to an older query activates none of its results while a newer query waits for its debounce', async () => {
+    const hook = mountHook({ 'data-on-search': 'search', 'phx-hook': 'BackpexCombobox' })
+    const show = openWithOptions(hook, ['alice', 'bob', 'bert'])
+
+    hook.search('b')
+    runTimers()
+    hook.search('be')
+    show(['bob', 'bert'])
+    hook.updated()
+    hook.pushes[0].resolve()
+    await settle()
+    hook.pressEnter()
+    expect(hook.chosen).toEqual([null])
+
+    runTimers()
+    show(['bert'])
+    hook.updated()
+    hook.pushes[1].resolve()
+    await settle()
+    hook.pressEnter()
+    expect(hook.chosen).toEqual([null, 'bert'])
+  })
+
   test('destroyed() removes the document listeners and stops the positioning of an open popup', () => {
     const hook = mountHook()
     let stopped = 0

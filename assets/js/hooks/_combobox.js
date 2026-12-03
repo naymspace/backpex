@@ -266,7 +266,10 @@ export default {
 
       this.filterOptions()
       const active = this.activeOption()
-      this.setActive(active && this.isNavigable(active) ? this.activeValue : this.defaultActiveValue(), { scroll: false })
+      // The options of a patch that arrives before the reply to the typed
+      // query are not its results; `setSearchPending` activates those.
+      const fallback = this.awaitsResults() ? null : this.defaultActiveValue()
+      this.setActive(active && this.isNavigable(active) ? this.activeValue : fallback, { scroll: false })
       // The patch may have re-created the control or the popup.
       this.startPositioning()
     }
@@ -903,6 +906,9 @@ export default {
     this.announces = true
 
     if (this.isServerSearch()) {
+      // The options belong to the previous query until the server replies,
+      // so Enter must not choose one of them.
+      this.setActive(null)
       clearTimeout(this.searchTimer)
       const debounce = parseInt(this.el.dataset.searchDebounce, 10)
       this.searchTimer = setTimeout(() => this.pushSearch(query), Number.isNaN(debounce) ? 0 : debounce)
@@ -970,6 +976,16 @@ export default {
     this.part('listbox')?.toggleAttribute('aria-busy', pending)
     // The empty state, the loading state and the status depend on it.
     if (this.isOpen) this.filterOptions()
+    // LiveView patches the results before it resolves the push, so the first
+    // result becomes active only now.
+    if (!pending && this.isOpen && this.activeValue === null && !this.awaitsResults()) {
+      this.setActive(this.defaultActiveValue(), { scroll: false })
+    }
+  },
+  // Whether the server has not yet answered the typed query: the search waits
+  // for its debounce or for the reply.
+  awaitsResults () {
+    return this.isServerSearch() && (this.searchPending || this.query !== this.lastPushedQuery)
   },
   resetQuery () {
     clearTimeout(this.searchTimer)
