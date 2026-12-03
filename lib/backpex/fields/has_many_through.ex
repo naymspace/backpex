@@ -453,7 +453,7 @@ defmodule Backpex.Fields.HasManyThrough do
               options={@options}
               selected_options={linked_options(@linked_records, assigns)}
               prompt={@prompt}
-              search_attrs={OptionsQuery.search_attrs(@field_options, @options_count)}
+              search={OptionsQuery.search(@field_options, @options_count)}
               on_search={OptionsQuery.server_search?(@field_options) && "search"}
               show_more={@show_more}
               target={@myself}
@@ -808,7 +808,7 @@ defmodule Backpex.Fields.HasManyThrough do
   attr :options, :list, required: true
   attr :selected_options, :list, required: true
   attr :prompt, :string, required: true
-  attr :search_attrs, :map, required: true
+  attr :search, :any, required: true
   attr :on_search, :any, required: true
   attr :show_more, :boolean, required: true
   attr :target, :any, required: true
@@ -827,12 +827,12 @@ defmodule Backpex.Fields.HasManyThrough do
         With server search, the options are one page of the options query. The related records of the entries are passed
         on their own, as they may be on no loaded page.
       --%>
-      <Combobox.combobox
+      <Combobox.field_select
         field={@form[@owner_key]}
         options={@options}
         selected_options={@selected_options}
         placeholder={@prompt}
-        {@search_attrs}
+        search={@search}
         on_search={@on_search}
         readonly={@readonly}
         live_resource={@live_resource}
@@ -845,7 +845,7 @@ defmodule Backpex.Fields.HasManyThrough do
             {Backpex.__("Show more", @live_resource)}
           </button>
         </:footer>
-      </Combobox.combobox>
+      </Combobox.field_select>
     </Layout.field_container>
     """
   end

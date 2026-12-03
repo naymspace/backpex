@@ -85,8 +85,10 @@ defmodule Backpex.Fields.HasMany do
   @moduledoc """
   A field for handling a `has_many` or `many_to_many` relation.
 
-  The form renders a `Backpex.HTML.Combobox.combobox/1`. By default it loads `query_limit` options at a time, searches
-  them on the server by the `display_field` and loads further options with "Show more", see `server_search`. The
+  The form renders a `Backpex.HTML.Combobox.combobox/1` with multiple values, or a `Backpex.HTML.Combobox.select/1`
+  without a search input while the options are fewer than `searchable_options`. By default it loads `query_limit`
+  options at a time, searches them on the server by the `display_field` and loads further options with "Show more", see
+  `server_search`. The
   admin selects and deselects options in the browser, and the selection reaches the server with the `phx-change` event
   of the form.
 
@@ -185,14 +187,14 @@ defmodule Backpex.Fields.HasMany do
           With server search, the options are one page of the options query, so the server searches them and "Show
           more" loads the next page. The selected items are passed on their own, as they may be on no loaded page.
         --%>
-        <Combobox.combobox
+        <Combobox.field_select
           field={@form[@name]}
           value={@selected_ids}
           options={@options}
           selected_options={@selected}
           multiple
           on_search={OptionsQuery.server_search?(@field_options) && "search"}
-          {OptionsQuery.search_attrs(@field_options, assigns[:options_count])}
+          search={OptionsQuery.search(@field_options, assigns[:options_count])}
           phx-target={@myself}
           readonly={@readonly}
           placeholder={@prompt}
@@ -210,7 +212,7 @@ defmodule Backpex.Fields.HasMany do
               {Backpex.__("Show more", @live_resource)}
             </button>
           </:footer>
-        </Combobox.combobox>
+        </Combobox.field_select>
       </Layout.field_container>
     </div>
     """

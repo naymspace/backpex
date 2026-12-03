@@ -1,5 +1,15 @@
 /**
- * The behaviour of `Backpex.HTML.Combobox.combobox/1`.
+ * The behaviour of `select/1`, `combobox/1` and `tags_input/1` of
+ * `Backpex.HTML.Combobox`. The root's `data-mode` names the component:
+ *
+ * - `select`: the trigger is the combobox and keeps the focus; it marks the
+ *   active option with `aria-activedescendant` and has typeahead.
+ * - `combobox`: the trigger opens a dialog, and the focus moves into its search
+ *   input, which marks the active option and filters the options.
+ * - `tags`: the text input is the combobox. Enter, a separator and leaving the
+ *   input add the typed text as a value; the options are suggestions, and no
+ *   option is active until the arrow keys move into them. The values are
+ *   buttons that remove them.
  *
  * The server renders all markup, including the selected state, and the hook
  * only toggles attributes (`hidden`, `aria-*`, `data-*`), sets input values and
@@ -43,6 +53,8 @@ const ROWS = '[data-part="option"], [data-part="create"]'
 // active. The other rows are options and use their value, which never
 // contains a NUL.
 const CREATE = '\u0000create'
+// The keys that the trigger of an open combobox hands on to its search input.
+const SEARCH_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Enter', 'Home', 'End'])
 
 /**
  * Lowercases a text and strips its diacritics, so that "Zürich" matches "zur".
@@ -158,6 +170,11 @@ export function resolveText (text, options, selectedValues) {
   return { type: 'create', value }
 }
 
+// Replaces the `%{value}` of a text the server rendered.
+function fill (text, value) {
+  return String(text ?? '').replace('%{value}', value)
+}
+
 function isPrintableKey (event) {
   return event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey
 }
@@ -226,6 +243,12 @@ export default {
     this.rememberLabels()
     this.syncOptions(this.selectedValues())
 
+    // LiveView keeps the value of the focused input; restore the text in case
+    // the focus is elsewhere, e.g. on a button of the footer. The text of a
+    // tags input stays while its popup is closed.
+    const input = this.textInput()
+    if (input && (this.isOpen || this.isTags()) && input.value !== this.query) input.value = this.query
+
     if (this.isOpen) {
       const popup = this.part('popup')
       if (!popup) {
@@ -238,17 +261,12 @@ export default {
       // button of the footer after the last page. Keep the focus in the
       // combobox, so the keyboard still reaches it.
       if (hadFocus && !this.el.contains(document.activeElement)) {
-        (this.part('search') ?? this.part('trigger'))?.focus({ preventScroll: true })
+        this.focusHome()?.focus({ preventScroll: true })
       }
-
-      // LiveView keeps the value of the focused input; restore it in case
-      // focus is elsewhere in the popup, e.g. on a button of the footer.
-      const search = this.part('search')
-      if (search && search.value !== this.query) search.value = this.query
 
       this.filterOptions()
       const active = this.activeOption()
-      this.setActive(active && this.isNavigable(active) ? this.activeValue : this.firstNavigableValue(), { scroll: false })
+      this.setActive(active && this.isNavigable(active) ? this.activeValue : this.defaultActiveValue(), { scroll: false })
       // The patch may have re-created the control or the popup.
       this.startPositioning()
     }
@@ -269,6 +287,28 @@ export default {
 
   part (name) {
     return this.el.querySelector(`[data-part="${name}"]`)
+  },
+  mode () {
+    return this.el.dataset.mode
+  },
+  isTags () {
+    return this.mode() === 'tags'
+  },
+  // The text input: the search input of a combobox, the input of a tags
+  // input.
+  textInput () {
+    return this.part('search') ?? this.part('input')
+  },
+  // The element that marks the active option while the popup is open: the
+  // trigger of a select, the text input otherwise.
+  activeOwner () {
+    return this.mode() === 'select' ? this.part('trigger') : this.textInput()
+  },
+  // Where the focus goes after a change with the pointer: the text input
+  // while it is visible, else the trigger.
+  focusHome () {
+    if (this.isTags() || (this.isOpen && this.part('search'))) return this.textInput()
+    return this.part('trigger')
   },
   isInteractive () {
     return this.el.hasAttribute('phx-hook')
@@ -294,8 +334,9 @@ export default {
     if (this.activeValue === null) return null
     return this.rows().find((row) => this.keyOf(row) === this.activeValue) || null
   },
+  // A tags input adds typed texts as values.
   isCreatable () {
-    return this.el.hasAttribute('data-creatable')
+    return this.isTags()
   },
   separator () {
     return this.el.dataset.separator || null
@@ -356,7 +397,21 @@ export default {
     this.syncOptions(values)
     // Whether the typed text can be added depends on the selection.
     if (this.isCreatable() && this.isOpen) this.filterOptions()
+    if (this.isTags()) this.announceChange(current, values)
     this.notify(values)
+  },
+  // Tells screen readers which values a tags input added and removed: its
+  // values are buttons outside the listbox, whose changes they don't notice.
+  announceChange (before, after) {
+    const status = this.part('status')
+    if (!status) return
+
+    const removed = before.filter((value) => !after.includes(value))
+    const added = after.filter((value) => !before.includes(value))
+    this.writeStatus([
+      ...removed.map((value) => fill(status.dataset.removedText, this.label(value))),
+      ...added.map((value) => fill(status.dataset.addedText, this.label(value)))
+    ].join(' '))
   },
   writeInputs (values) {
     const anchor = this.part('anchor')
@@ -412,8 +467,13 @@ export default {
       const badge = template.content.firstElementChild.cloneNode(true)
       badge.dataset.value = value
       badge.querySelector('[data-part="badge-label"]').textContent = this.label(value)
+      // The button of a tags input is named after what it does.
+      const remove = badge.querySelector('button[data-part="badge-remove"]')
+      if (remove) remove.setAttribute('aria-label', fill(this.el.dataset.removeLabel, this.label(value)))
       return badge
     })
+    // The list of a tags input is hidden while it is empty.
+    if (this.isTags()) container.hidden = values.length === 0
   },
   // Makes the children of `container` one element per value, in order. It
   // keeps the elements of values that stay selected instead of re-creating
@@ -476,9 +536,8 @@ export default {
   choose (option) {
     if (!option || option.getAttribute('aria-disabled') === 'true') return
     if (option.dataset.part === 'create') {
-      this.addTexts([this.query])
-      if (this.isMultiple()) this.clearQuery()
-      else this.close({ focus: true })
+      this.acceptText()
+      this.close()
       return
     }
 
@@ -495,8 +554,8 @@ export default {
     this.setActive(value, { scroll: false })
     this.setSelection(values.includes(value) ? values.filter((v) => v !== value) : [...values, value])
     // The text led to this option, so the next value starts with an empty
-    // search input.
-    if (this.isCreatable()) this.clearQuery()
+    // input. The popup stays open for the next suggestion.
+    if (this.isTags()) this.clearText()
   },
   // Options as `resolveText` takes them.
   optionData () {
@@ -506,25 +565,51 @@ export default {
       disabled: option.hasAttribute('data-disabled')
     }))
   },
-  // Adds typed texts to the selection of a creatable combobox: a text that
-  // stands for an option selects it, any other text becomes a new value. A
-  // single select keeps the last one, a multiple select stops at `max`.
+  // Adds typed texts to the values of a tags input: a text that stands for an
+  // option selects it, any other text becomes a new value, up to `max`.
+  // Returns whether every text is among the values now; a blank text, one
+  // that stands for a disabled option and one without room are not.
   addTexts (texts) {
     const options = this.optionData()
     let values = this.selectedValues()
+    let all = true
 
     for (const text of texts) {
       const resolved = resolveText(text, options, values)
-      if (resolved.type !== 'option' && resolved.type !== 'create') continue
-
-      if (!this.isMultiple()) values = [resolved.value]
-      else if (values.length < this.max() && !values.includes(resolved.value)) values = [...values, resolved.value]
+      if (resolved.type === 'none') {
+        all = false
+      } else if (resolved.type === 'selected' || values.includes(resolved.value)) {
+        continue
+      } else if (values.length >= this.max()) {
+        all = false
+      } else {
+        values = [...values, resolved.value]
+      }
     }
 
     this.setSelection(values)
+    return all
+  },
+  // Adds the text of a tags input as a value and empties the input. A text
+  // that can't be added stays, so the admin sees that it was not taken.
+  acceptText () {
+    const input = this.textInput()
+    if (!input || input.value.trim() === '') return
+    if (this.addTexts([input.value])) this.clearText()
   },
   remove (value) {
     this.setSelection(this.selectedValues().filter((v) => v !== value))
+  },
+  // Removes the value of a button of a tags input and moves the focus to the
+  // button that takes its place, or to the input after the last one.
+  removeTag (badge) {
+    const container = this.part('value')
+    const index = Array.from(container.querySelectorAll('[data-part="badge"]')).indexOf(badge)
+    this.remove(badge.dataset.value)
+
+    const rest = Array.from(container.querySelectorAll('[data-part="badge"]'))
+    const next = rest[Math.min(index, rest.length - 1)]
+    ;(next?.querySelector('[data-part="badge-remove"]') ?? this.textInput())?.focus()
   },
   selectAll () {
     if (!this.isMultiple()) return
@@ -555,9 +640,12 @@ export default {
     if (!popup.matches(':popover-open')) popup.showPopover()
     this.isOpen = true
     this.attachOpenListeners()
+    // A tags input keeps its text while the popup is closed.
+    this.filterOptions()
 
-    const selected = this.selectedValues().map((value) => this.optionByValue(value)).find((option) => option && this.isNavigable(option))
-    this.setActive(selected ? selected.dataset.value : this.firstNavigableValue(), { scroll: false })
+    // A tags input activates no option until the arrow keys move into them.
+    const selected = !this.isTags() && this.selectedValues().map((value) => this.optionByValue(value)).find((option) => option && this.isNavigable(option))
+    this.setActive(selected ? selected.dataset.value : this.defaultActiveValue(), { scroll: false })
     this.syncOpenState()
     this.part('search')?.focus({ preventScroll: true })
 
@@ -588,7 +676,7 @@ export default {
 
     // Move focus before hiding the popup, as hiding the focused search input
     // would drop focus to the body.
-    if (focus) this.part('trigger')?.focus()
+    if (focus) this.focusHome()?.focus()
 
     const popup = this.part('popup')
     if (popup?.matches(':popover-open')) popup.hidePopover()
@@ -596,7 +684,8 @@ export default {
     this.typeahead = ''
     clearTimeout(this.typeaheadTimer)
     this.setActive(null)
-    this.resetQuery()
+    // The text of a tags input is its value in the making, not a search.
+    if (!this.isTags()) this.resetQuery()
     this.announces = false
     this.syncStatus(0)
     this.syncOpenState()
@@ -608,17 +697,16 @@ export default {
   },
   syncOpenState () {
     const trigger = this.part('trigger')
-    const search = this.part('search')
+    const input = this.textInput()
     trigger?.setAttribute('aria-expanded', String(this.isOpen))
-    search?.setAttribute('aria-expanded', String(this.isOpen))
+    // The text input is a combobox, unless a tags input has no suggestions.
+    if (input?.getAttribute('role') === 'combobox') input.setAttribute('aria-expanded', String(this.isOpen))
     this.el.toggleAttribute('data-open', this.isOpen)
 
-    // The search input has focus while the popup is open, unless the user
-    // moved it back to the trigger, e.g. by removing a badge.
-    const owner = search && document.activeElement !== trigger ? search : trigger
+    const owner = this.activeOwner()
     const active = this.isOpen && this.activeOption()
     trigger?.removeAttribute('aria-activedescendant')
-    search?.removeAttribute('aria-activedescendant')
+    input?.removeAttribute('aria-activedescendant')
     if (owner && active && this.isVisible(active)) owner.setAttribute('aria-activedescendant', active.id)
   },
   attachOpenListeners () {
@@ -759,20 +847,29 @@ export default {
   // appearing and disappearing. Only once the user searched or the server was
   // asked for options, so that opening the popup stays quiet. The texts are
   // rendered by the server.
+  //
+  // A select only announces that the server loads its options, or that there
+  // are none; the active option tells the rest. A tags input leaves the text
+  // alone while there is nothing to announce, as it may tell which value was
+  // added or removed.
   syncStatus (count, creating = false) {
     const status = this.part('status')
     if (!status) return
+    if (this.isTags() && !(this.isOpen && this.announces)) return
 
     let text = ''
     if (this.isOpen && this.announces) {
-      if (this.searchPending) text = status.dataset.loadingText
-      // Without options, the row that adds the typed text is the active row,
-      // which screen readers announce themselves.
-      else if (count === 0) text = creating ? '' : status.dataset.emptyText
-      else text = status.dataset.resultsText.replace('%{number}', String(count))
+      if (this.searchPending) text = status.dataset.loadingText ?? ''
+      // The row that adds the typed text tells what Enter does.
+      else if (count === 0) text = creating ? '' : (status.dataset.emptyText ?? '')
+      else text = (status.dataset.resultsText ?? '').replace('%{number}', String(count))
     }
+    this.writeStatus(text)
+  },
+  writeStatus (text) {
+    const status = this.part('status')
     // Writing the same text again would announce it again.
-    if (status.textContent.trim() !== text) status.textContent = text
+    if (status && status.textContent.trim() !== text) status.textContent = text
   },
   // Shows the row that adds the typed text while the text is a new value and
   // the selection has room for it, and puts the text into the row. Returns
@@ -791,19 +888,18 @@ export default {
     if (text) text.textContent = creating ? resolved.value : ''
     return creating
   },
-  // The row a new search activates. In a creatable combobox the typed text
-  // wins: the option it stands for, or else the row that adds it, which is the
-  // first row. The arrow keys move on to the options the search shows.
+  // The row a new search activates: the first one. In a tags input none, so
+  // that screen readers keep announcing the typed text, and Enter adds it.
   defaultActiveValue () {
-    if (this.isCreatable()) {
-      const resolved = resolveText(this.query, this.optionData(), this.selectedValues())
-      const option = resolved.type === 'option' && this.optionByValue(resolved.value)
-      if (option && this.isNavigable(option)) return resolved.value
-    }
+    if (this.isTags()) return null
     return this.firstNavigableValue()
   },
   search (query) {
     this.query = query
+    if (this.isTags()) {
+      this.suggest()
+      return
+    }
     this.announces = true
 
     if (this.isServerSearch()) {
@@ -816,11 +912,37 @@ export default {
     this.filterOptions()
     this.setActive(this.defaultActiveValue())
   },
-  // Empties the search input of an open popup, e.g. after the text was added.
-  clearQuery () {
-    const search = this.part('search')
-    if (search) search.value = ''
-    this.search('')
+  // Shows the suggestions of a tags input for its text: the popup opens while
+  // the text is not blank and there is a row to show, and closes when there is
+  // none.
+  suggest () {
+    this.announces = this.query.trim() !== ''
+    if (!this.part('popup')) return
+
+    this.filterOptions()
+    const visible = this.rows().some((row) => this.isVisible(row))
+    if (!visible || (!this.isOpen && !this.announces)) this.close()
+    else if (!this.isOpen) this.open()
+    else this.setActive(null)
+  },
+  // Opens the popup of a tags input, if it has a row to show.
+  openSuggestions () {
+    if (!this.part('popup')) return
+    this.filterOptions()
+    if (this.rows().some((row) => this.isVisible(row))) this.open()
+  },
+  // Empties the input of a tags input. An open popup stays open and shows all
+  // suggestions.
+  clearText () {
+    const input = this.textInput()
+    if (input) input.value = ''
+    this.query = ''
+    this.announces = false
+    if (!this.isOpen) return
+
+    this.filterOptions()
+    const active = this.activeOption()
+    this.setActive(active && this.isNavigable(active) ? this.activeValue : null, { scroll: false })
   },
   pushSearch (query) {
     this.lastPushedQuery = query
@@ -867,14 +989,28 @@ export default {
 
     const remove = target.closest('[data-part="badge-remove"]')
     if (remove) {
-      this.remove(remove.closest('[data-part="badge"]').dataset.value)
-      this.part('trigger')?.focus()
+      const badge = remove.closest('[data-part="badge"]')
+      if (this.isTags()) {
+        this.removeTag(badge)
+        return
+      }
+      this.remove(badge.dataset.value)
+      this.focusHome()?.focus()
       return
     }
 
     if (target.closest('[data-part="clear"]')) {
       this.setSelection([])
-      this.part('trigger')?.focus()
+      this.focusHome()?.focus()
+      return
+    }
+
+    // A click on the control of a tags input focuses its input, and a click on
+    // the input opens the suggestions.
+    if (this.isTags() && target.closest('[data-part="control"]')) {
+      const input = this.textInput()
+      if (target === input) this.openSuggestions()
+      else input?.focus()
       return
     }
 
@@ -900,6 +1036,12 @@ export default {
   handleMousedown (event) {
     const target = event.target
     if (target.closest('[data-part="badge-remove"]')) {
+      event.preventDefault()
+      return
+    }
+    // The control of a tags input around its input must not take the focus
+    // from it, which would add the typed text.
+    if (this.isTags() && target.closest('[data-part="control"]') && target !== this.textInput()) {
       event.preventDefault()
       return
     }
@@ -929,11 +1071,19 @@ export default {
     if (event.isComposing) return
 
     const trigger = this.part('trigger')
-    const search = this.part('search')
-    const onTrigger = event.target === trigger
-    const onSearch = search !== null && event.target === search
+    const input = this.textInput()
+    let onTrigger = trigger !== null && event.target === trigger
+    let onInput = input !== null && event.target === input
 
     if (event.key === 'Escape') {
+      // Like the APG editable combobox: Escape closes the popup, and clears
+      // the text when the popup is closed.
+      if (this.isTags() && onInput && !this.isOpen && input.value !== '') {
+        event.preventDefault()
+        event.stopPropagation()
+        this.clearText()
+        return
+      }
       if (!this.isOpen) return
       // Only close the popup, not a surrounding modal or dropdown.
       event.preventDefault()
@@ -949,7 +1099,21 @@ export default {
       return
     }
 
-    if (!onTrigger && !onSearch) return
+    if (this.isTags()) {
+      if (onInput) this.handleTagsKeydown(event, input)
+      return
+    }
+
+    // The trigger of a combobox has the focus while its popup is open after
+    // the user moved it there, e.g. with Shift+Tab. The search input marks
+    // the active option, so it takes the keys that move or choose.
+    if (onTrigger && this.isOpen && input && SEARCH_KEYS.has(event.key)) {
+      input.focus({ preventScroll: true })
+      onTrigger = false
+      onInput = true
+    }
+
+    if (!onTrigger && !onInput) return
 
     switch (event.key) {
       case 'ArrowDown':
@@ -961,7 +1125,7 @@ export default {
       case 'Home':
       case 'End':
         // In the search input, Home and End move the caret.
-        if (!this.isOpen || onSearch) return
+        if (!this.isOpen || onInput) return
         event.preventDefault()
         this.moveActive(event.key === 'Home' ? 'first' : 'last')
         return
@@ -972,7 +1136,7 @@ export default {
         else this.choose(this.activeOption())
         return
       case ' ':
-        if (onSearch) return
+        if (onInput) return
         event.preventDefault()
         if (this.typeahead !== '') this.typeaheadKey(' ')
         else if (!this.isOpen) this.open()
@@ -990,14 +1154,45 @@ export default {
       default:
         if (!onTrigger || !isPrintableKey(event)) return
         // With a search input, opening moves focus there and the typed
-        // character lands in it. An open popup, e.g. after removing a badge
-        // left focus on the trigger, only needs the focus moved.
-        if (search && this.isOpen) search.focus({ preventScroll: true })
-        else if (search) this.open()
+        // character lands in it. An open popup, e.g. after the focus moved
+        // back to the trigger, only needs the focus moved.
+        if (input && this.isOpen) input.focus({ preventScroll: true })
+        else if (input) this.open()
         else {
           event.preventDefault()
           this.typeaheadKey(event.key)
         }
+    }
+  },
+  // The input of a tags input keeps the focus and its keys for the text: only
+  // the arrow keys, Enter and Backspace in the empty input do more.
+  handleTagsKeydown (event, input) {
+    switch (event.key) {
+      case 'ArrowDown':
+      case 'ArrowUp':
+        if (!this.part('popup')) return
+        event.preventDefault()
+        if (!this.isOpen) this.openSuggestions()
+        else this.moveActive(event.key === 'ArrowDown' ? 'next' : 'previous')
+        return
+      case 'Enter': {
+        const active = this.isOpen ? this.activeOption() : null
+        if (active) {
+          event.preventDefault()
+          this.choose(active)
+          return
+        }
+        // Enter in the empty input submits the form, like in a text input.
+        if (input.value.trim() === '' && !this.isOpen) return
+        event.preventDefault()
+        this.acceptText()
+        this.close()
+        return
+      }
+      case 'Backspace':
+        if (input.value !== '') return
+        event.preventDefault()
+        this.setSelection(this.selectedValues().slice(0, -1))
     }
   },
   // A button activates on the keyup of Space; keydown already handled it.
@@ -1006,10 +1201,14 @@ export default {
   },
   handleFocusout (event) {
     const next = event.relatedTarget
+    const leaving = !next || !this.el.contains(next)
+    // A tags input adds the typed text when the focus leaves it, so that a
+    // text that looks entered is not lost.
+    if (leaving && this.isTags()) this.acceptText()
     // With `phx-debounce="blur"` on the anchor input, LiveView holds the
     // change back until that input blurs. It never has focus, so it blurs
     // when focus leaves the combobox.
-    if (!next || !this.el.contains(next)) this.part('anchor')?.dispatchEvent(new window.Event('blur'))
+    if (leaving) this.part('anchor')?.dispatchEvent(new window.Event('blur'))
 
     if (!this.isOpen) return
     // A null relatedTarget is a click on something that can't take focus;
@@ -1026,29 +1225,31 @@ export default {
   // reset, it dispatches no `input`, `change` or `combobox:change`.
   handleReset () {
     const values = JSON.parse(this.el.dataset.defaultValue ?? '[]')
+    // The reset empties the text input of a tags input.
+    if (this.isTags()) this.query = ''
     this.close()
     this.writeInputs(values)
     this.renderSelection(values)
     this.syncOptions(values)
   },
-  // The search input has no name and must not reach LiveView's form handling,
+  // The text input has no name and must not reach LiveView's form handling,
   // which would send `phx-change` for every keystroke.
   handleSearchEvent (event) {
-    const search = this.part('search')
-    if (!search || event.target !== search) return
+    const input = this.textInput()
+    if (!input || event.target !== input) return
     event.stopPropagation()
     if (event.type !== 'input') return
 
     // With a separator, the texts before it are added, typed or pasted, and
-    // the text after the last one stays in the search input.
-    const separator = this.isCreatable() && this.isMultiple() && this.separator()
-    if (separator && search.value.includes(separator)) {
-      const texts = search.value.split(separator)
-      search.value = texts.pop().trimStart()
+    // the text after the last one stays in the input.
+    const separator = this.isTags() && this.separator()
+    if (separator && input.value.includes(separator)) {
+      const texts = input.value.split(separator)
+      input.value = texts.pop().trimStart()
       this.addTexts(texts)
     }
 
-    this.search(search.value)
+    this.search(input.value)
   },
   handleDocumentPointerdown (event) {
     const target = event.target

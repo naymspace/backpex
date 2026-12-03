@@ -157,10 +157,11 @@ defmodule Backpex.Fields.HasManyTest do
     end
 
     test "renders a combobox that searches the options on the server" do
-      document = render_tags_form(selected: [{"3", 3}], selected_ids: [3])
+      document = render_tags_form(selected: [{"3", 3}], selected_ids: [3], options_count: 8)
       root = LazyHTML.query(document, "#change_tags")
 
       assert LazyHTML.attribute(root, "phx-hook") == ["BackpexCombobox"]
+      assert LazyHTML.attribute(root, "data-mode") == ["combobox"]
       assert LazyHTML.attribute(root, "data-on-search") == ["search"]
       assert LazyHTML.attribute(root, "phx-target") == ["1"]
       assert document |> LazyHTML.query("[role=option]") |> LazyHTML.attribute("data-value") == ["1", "2"]
@@ -197,6 +198,9 @@ defmodule Backpex.Fields.HasManyTest do
       # The page of loaded options has two options; the count is the one of the whole options query.
       refute search?.(7, %{})
       assert search?.(8, %{})
+      # Without a search input, it is a select, which does not search on the server.
+      assert [options_count: 7] |> render_tags_form() |> LazyHTML.query("#change_tags[data-mode=select]") |> Enum.any?()
+      assert [options_count: 7] |> render_tags_form() |> LazyHTML.query("#change_tags[data-on-search]") |> Enum.empty?()
       assert search?.(2, %{searchable_options: true})
       refute search?.(50, %{searchable_options: false})
       assert search?.(3, %{searchable_options: 3})

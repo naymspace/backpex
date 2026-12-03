@@ -31,8 +31,9 @@ defmodule Backpex.Fields.MultiSelect do
   @moduledoc """
   A field for handling a multi select with predefined options.
 
-  The form renders a `Backpex.HTML.Combobox.combobox/1` with a search input and buttons to select and deselect all
-  options. The admin selects and deselects options in the browser, and the selection reaches the server with the
+  The form renders a `Backpex.HTML.Combobox.select/1` with multiple values and buttons to select and deselect all
+  options, or a `Backpex.HTML.Combobox.combobox/1` with a search input from the number of options in
+  `searchable_options`. The admin selects and deselects options in the browser, and the selection reaches the server with the
   `phx-change` event of the form.
 
   This field can not be searchable.
@@ -167,13 +168,13 @@ defmodule Backpex.Fields.MultiSelect do
         <:label :if={not @hide_label} align={Backpex.Field.align_label(@field_options, assigns)}>
           <Layout.input_label id={@label_id} for={"#{@form[@name].id}-trigger"} text={@field_options[:label]} />
         </:label>
-        <Combobox.combobox
+        <Combobox.field_select
           field={@form[@name]}
           value={@selected_values}
           options={@options}
           multiple
           select_all
-          {Combobox.search_attrs(@field_options[:searchable_options])}
+          search={@field_options[:searchable_options]}
           readonly={@readonly}
           placeholder={@prompt}
           no_results_text={@not_found_text}

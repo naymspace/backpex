@@ -31,7 +31,8 @@ defmodule Backpex.Fields.Select do
   @moduledoc """
   A field for handling a select value.
 
-  The form and the index form render a `Backpex.HTML.Combobox.combobox/1`. The `prompt` is shown while no option is
+  The form and the index form render a `Backpex.HTML.Combobox.select/1`, or a `Backpex.HTML.Combobox.combobox/1` with
+  a search input from the number of options in `searchable_options`. The `prompt` is shown while no option is
   selected, and a field with a `prompt` has a button that clears the selection. Without a `prompt` the select has no
   empty state, like a native select: it selects its first option while the item has no value.
 
@@ -91,13 +92,13 @@ defmodule Backpex.Fields.Select do
         <:label :if={not @hide_label} align={Backpex.Field.align_label(@field_options, assigns)}>
           <Layout.input_label id={@label_id} for={"#{@form[@name].id}-trigger"} text={@field_options[:label]} />
         </:label>
-        <Combobox.combobox
+        <Combobox.field_select
           field={@form[@name]}
           value={selected_value(@form[@name].value, @options, @prompt)}
           options={@options}
           placeholder={@prompt}
           clearable={@prompt != nil}
-          {Combobox.search_attrs(@field_options[:searchable_options])}
+          search={@field_options[:searchable_options]}
           readonly={@readonly}
           translate_error_fun={Backpex.Field.translate_error_fun(@field_options, assigns)}
           help_text={Backpex.Field.help_text(@field_options, assigns)}
@@ -124,14 +125,14 @@ defmodule Backpex.Fields.Select do
     ~H"""
     <div>
       <BackpexForm.index_form form={@form} name={@name} item={@item} live_resource={@live_resource} class="relative">
-        <Combobox.combobox
+        <Combobox.field_select
           id={"index-form-input-#{@name}-#{LiveResource.primary_value(@item, @live_resource)}"}
           field={@form[:value]}
           value={selected_value(@form[:value].value, @options, @prompt)}
           options={@options}
           placeholder={@prompt}
           clearable={@prompt != nil}
-          {Combobox.search_attrs(@field_options[:searchable_options])}
+          search={@field_options[:searchable_options]}
           size="sm"
           class="min-w-max"
           input_class={[

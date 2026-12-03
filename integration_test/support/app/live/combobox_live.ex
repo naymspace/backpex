@@ -1,6 +1,7 @@
 defmodule Backpex.Test.ComboboxLive do
   @moduledoc """
-  A plain LiveView with one `Backpex.HTML.Combobox.combobox/1` per variant, for the browser tests of the combobox.
+  A plain LiveView with one component of `Backpex.HTML.Combobox` per variant, for the browser tests of `select/1`,
+  `combobox/1` and `tags_input/1`. They are all called comboboxes here.
 
   All comboboxes but the `standalone` one belong to the form `#combobox-form`. It validates on `phx-change` and renders
   the last params of `phx-change` and submit as JSON into `#last-change` and `#last-submit`. The `country` field is
@@ -9,8 +10,7 @@ defmodule Backpex.Test.ComboboxLive do
 
   The server overrules the admin's choice in `restricted` and `restricted_tags`, as a `phx-change` handler that drops
   an invalid value would: it keeps the previous value instead of `"rejected"` and replaces `"other"` with `"allowed"`.
-  `blur_choice` has `phx-debounce="blur"`. A combobox with fewer than eight options has `search_threshold={0}` when its
-  tests use the search input.
+  `blur_choice` has `phx-debounce="blur"`. `labels` and `keywords` are tags inputs, with and without suggestions.
 
   The comboboxes of the form `#reset-form` have values the server renders the same whatever the form sends, so its
   reset button `#reset-button` has a selection to bring back. `reset-outside` belongs to it through the `form`
@@ -46,7 +46,7 @@ defmodule Backpex.Test.ComboboxLive do
     blur_choice: :string,
     lazy_choice: :string,
     labels: {:array, :string},
-    nickname: :string
+    keywords: {:array, :string}
   }
 
   @defaults %{
@@ -119,7 +119,7 @@ defmodule Backpex.Test.ComboboxLive do
     {"Alabama", "alabama"}
   ]
 
-  # For the creatable comboboxes: "Mull" differs from "Müll" only by an accent, "power" is the value of "Strom", and
+  # For the tags input: "Mull" differs from "Müll" only by an accent, "power" is the value of "Strom", and
   # "Gesperrt" is disabled.
   @label_options ["Datenschutz", "Müll", {"Strom", "power"}, [key: "Gesperrt", value: "locked", disabled: true]]
 
@@ -218,19 +218,13 @@ defmodule Backpex.Test.ComboboxLive do
 
           <.combobox field={@form[:fruit]} label="Fruit" options={@fruits} clearable />
 
-          <.combobox field={@form[:tags]} label="Tags" options={@tags} multiple max={3} clearable />
+          <.select field={@form[:tags]} label="Tags" options={@tags} multiple max={3} clearable />
 
-          <.combobox field={@form[:size]} label="Size" options={@sizes} clearable searchable={false} size="sm" />
+          <.select field={@form[:size]} label="Size" options={@sizes} clearable size="sm" />
 
-          <.combobox field={@form[:priority]} label="Priority" options={@priorities} searchable={false} />
+          <.select field={@form[:priority]} label="Priority" options={@priorities} />
 
-          <.combobox
-            field={@form[:user]}
-            label="User"
-            options={@users}
-            placeholder="Pick a user"
-            search_threshold={0}
-          >
+          <.combobox field={@form[:user]} label="User" options={@users} placeholder="Pick a user">
             <:option :let={user}>
               <span class="block font-medium">{user.label}</span>
               <span data-email class="text-base-content/60 block text-xs">{user.email}</span>
@@ -258,7 +252,7 @@ defmodule Backpex.Test.ComboboxLive do
             multiple
           />
 
-          <.combobox field={@form[:languages]} label="Languages" options={@languages} multiple search_threshold={0}>
+          <.combobox field={@form[:languages]} label="Languages" options={@languages} multiple>
             <:header>
               <button
                 id="languages-select-all"
@@ -282,11 +276,11 @@ defmodule Backpex.Test.ComboboxLive do
           </.combobox>
 
           <%!-- A disabled input is not submitted, so the value comes from the template, not the params. --%>
-          <.combobox field={@form[:disabled_choice]} label="Disabled" options={@simple} value="b" disabled />
+          <.select field={@form[:disabled_choice]} label="Disabled" options={@simple} value="b" disabled />
 
-          <.combobox field={@form[:readonly_choice]} label="Readonly" options={@simple} readonly />
+          <.select field={@form[:readonly_choice]} label="Readonly" options={@simple} readonly />
 
-          <.combobox field={@form[:readonly_tags]} label="Readonly tags" options={@simple} multiple readonly />
+          <.select field={@form[:readonly_tags]} label="Readonly tags" options={@simple} multiple readonly />
 
           <div>
             <%!-- showModal() puts the dialog in the top layer and makes the rest of the page inert. --%>
@@ -323,9 +317,9 @@ defmodule Backpex.Test.ComboboxLive do
             </dialog>
           </div>
 
-          <.combobox field={@form[:restricted]} label="Restricted" options={@restricted} clearable />
+          <.select field={@form[:restricted]} label="Restricted" options={@restricted} clearable />
 
-          <.combobox field={@form[:restricted_tags]} label="Restricted tags" options={@restricted} multiple />
+          <.select field={@form[:restricted_tags]} label="Restricted tags" options={@restricted} multiple />
 
           <%!-- A native select overruled the same way, to compare the combobox with. --%>
           <fieldset class="fieldset py-0">
@@ -337,35 +331,15 @@ defmodule Backpex.Test.ComboboxLive do
 
           <.combobox field={@form[:long_tags]} label="Long tags" options={@long_tags} multiple />
 
-          <.combobox
-            field={@form[:all_tags]}
-            label="All tags"
-            options={@all_tags}
-            multiple
-            select_all
-            search_threshold={0}
-          />
+          <.combobox field={@form[:all_tags]} label="All tags" options={@all_tags} multiple select_all />
 
           <%!-- Its options are only rendered once the popup has opened; the server takes a moment to answer. --%>
-          <.combobox
-            field={@form[:lazy_choice]}
-            label="Lazy choice"
-            options={@lazy_options}
-            searchable={false}
-            on_open="load-lazy"
-          />
+          <.select field={@form[:lazy_choice]} label="Lazy choice" options={@lazy_options} on_open="load-lazy" />
 
-          <.combobox
-            field={@form[:labels]}
-            label="Labels"
-            options={@label_options}
-            multiple
-            creatable
-            separator=","
-            max={5}
-          />
+          <.tags_input field={@form[:labels]} label="Labels" options={@label_options} separator="," max={5} />
 
-          <.combobox field={@form[:nickname]} label="Nickname" options={~w(Ace Bee)} creatable clearable />
+          <%!-- Without suggestions, the input is a plain text input. --%>
+          <.tags_input field={@form[:keywords]} label="Keywords" placeholder="Add a keyword" />
 
           <div class="md:col-span-2">
             <button id="submit-button" type="submit" class="btn btn-primary btn-sm">Submit</button>
@@ -374,7 +348,7 @@ defmodule Backpex.Test.ComboboxLive do
           <%!-- Pushes the last combobox to the bottom of a page taller than the viewport. --%>
           <div class="h-[150vh] md:col-span-2" aria-hidden="true"></div>
 
-          <.combobox field={@form[:blur_choice]} label="Blur choice" options={@simple} phx-debounce="blur" />
+          <.select field={@form[:blur_choice]} label="Blur choice" options={@simple} phx-debounce="blur" />
 
           <.combobox field={@form[:bottom_choice]} label="Bottom choice" options={@countries} class="md:col-span-2" />
         </.form>
@@ -387,9 +361,8 @@ defmodule Backpex.Test.ComboboxLive do
             label="Reset choice"
             options={@simple}
             clearable
-            search_threshold={0}
           />
-          <.combobox
+          <.select
             id="reset-tags"
             name="reset[tags]"
             value={~w(a c)}
@@ -398,12 +371,19 @@ defmodule Backpex.Test.ComboboxLive do
             multiple
             clearable
           />
+          <.tags_input
+            id="reset-keywords"
+            name="reset[keywords]"
+            value={~w(alpha)}
+            label="Reset keywords"
+            options={@simple}
+          />
           <div class="md:col-span-2">
             <button id="reset-button" type="reset" class="btn btn-sm">Reset</button>
           </div>
         </form>
 
-        <.combobox
+        <.select
           id="reset-outside"
           name="reset[outside]"
           value={~w(b)}
@@ -413,7 +393,7 @@ defmodule Backpex.Test.ComboboxLive do
           form="reset-form"
         />
 
-        <.combobox
+        <.select
           id="standalone"
           name="standalone"
           value="b"
@@ -424,7 +404,7 @@ defmodule Backpex.Test.ComboboxLive do
         <.live_component module={Backpex.Test.ComboboxSearchComponent} id="search-component" />
 
         <div id="sizes" class="grid gap-2 md:grid-cols-5">
-          <.combobox
+          <.select
             :for={size <- ~w(xs sm md lg xl)}
             id={"size-#{size}"}
             name={"size_#{size}"}
@@ -443,10 +423,9 @@ defmodule Backpex.Test.ComboboxLive do
             name="long_labels"
             value=""
             options={@long_labels}
-            search_threshold={0}
             aria-label="Long labels"
           />
-          <.combobox
+          <.select
             id="long-labels-wide"
             name="long_labels_wide"
             value=""
@@ -457,7 +436,7 @@ defmodule Backpex.Test.ComboboxLive do
         </div>
 
         <%!-- Shows the number of selected values instead of a badge per value. --%>
-        <.combobox
+        <.select
           id="counted"
           name="counted"
           value={["a"]}

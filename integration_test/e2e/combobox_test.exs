@@ -7,6 +7,7 @@ defmodule Backpex.E2E.ComboboxTest do
   defp search(id), do: "##{id}-popup [data-part=search]"
   defp option(id, value), do: "##{id}-listbox [data-part=option][data-value='#{value}']"
   defp badge(id, value), do: "##{id}-value [data-part=badge][data-value='#{value}']"
+  defp input(id), do: "##{id}-input"
 
   defp visit_fixture(conn) do
     conn
@@ -67,7 +68,7 @@ defmodule Backpex.E2E.ComboboxTest do
         [badge.dataset.value, badge.querySelector('[data-part=badge-label]').textContent.trim(),
          badge.querySelectorAll('[data-part=badge-remove] svg, [data-part=badge-remove] [class*=hero-]').length > 0]),
       label: root.querySelector('[data-part=value-label]:not([hidden])')?.textContent.trim() ?? null,
-      placeholder: !root.querySelector('[data-part=placeholder]').hidden,
+      placeholder: root.querySelector('[data-part=placeholder]') ? !root.querySelector('[data-part=placeholder]').hidden : null,
       selected: Array.from(root.querySelectorAll('[data-part=option][aria-selected=true]'), (option) => option.dataset.value)
     }))(document.getElementById('#{id}'))
     """
@@ -494,10 +495,11 @@ defmodule Backpex.E2E.ComboboxTest do
       |> open(id)
       |> assert_has("##{id}-listbox [data-part=option]", count: 3)
       |> refute_has("##{id}[data-loading]")
-      |> assert_status(id, "Results: 3")
+      # A select announces no number of results: the active option tells what the popup shows.
+      |> assert_status(id, "")
       |> evaluate("window.popupStates", fn states ->
         assert ["Loading...", true, false] in states
-        assert List.last(states) == ["Results: 3", false, false]
+        assert List.last(states) == ["", false, false]
         refute Enum.any?(states, fn [_status, _loading, empty] -> empty end)
       end)
       |> assert_has("#lazy-loads", text: "1", exact: true)
@@ -564,131 +566,168 @@ defmodule Backpex.E2E.ComboboxTest do
     end
   end
 
-  describe "creatable" do
+  describe "tags input" do
     test "adds the typed text as a value, or selects the option it stands for", %{conn: conn} do
       id = "combobox_labels"
       create = "##{id}-create"
 
       conn
       |> visit_fixture()
-      |> open(id)
-      |> refute_has(create)
-      # A new text: the row that adds it comes first and is active, so Enter adds what was typed.
-      |> type(search(id), "Wasser")
+      |> assert_has("#{input(id)}[role=combobox][aria-expanded=false]")
+      |> refute_has("##{id}-value")
+      # Typing opens the suggestions with the row that adds the text. No row is active, so screen readers keep reading
+      # the text, and Enter adds it.
+      |> type(input(id), "Wasser")
+      |> assert_has("#{input(id)}[aria-expanded=true]")
       |> assert_has(create, text: "Wasser")
       # The text matcher of the browser tests can't take quotes, so the whole text is read here.
       |> evaluate("document.getElementById('#{id}-create').textContent.trim()", &assert(&1 == ~s|Add "Wasser"|))
-      |> assert_has("#{create}[data-active]")
-      |> assert_has("#{search(id)}[aria-activedescendant='#{id}-create']")
-      |> press(search(id), "Enter")
+      |> refute_has("##{id}-listbox [data-active]")
+      |> press(input(id), "Enter")
       |> assert_state(id, values: ["Wasser"], badges: [["Wasser", "Wasser", true]])
-      |> assert_has(search(id), value: "")
-      |> assert_open(id)
-      |> assert_focus(search(id))
-      |> refute_has(create)
+      |> assert_has(input(id), value: "")
+      |> assert_has("#{input(id)}[aria-expanded=false]")
+      |> assert_focus(input(id))
+      |> assert_status(id, "Wasser added")
+      |> assert_has("#{badge(id, "Wasser")} button[aria-label='Remove Wasser']")
       |> assert_has("#changes", text: "Changes: 1")
       |> last_change(fn change ->
         assert change["combobox"]["labels"] == ["Wasser"]
         assert change["_target"] == ~w(combobox labels)
       end)
-      # The server lists the new value as an option, where it can be deselected.
-      |> assert_has("#{option(id, "Wasser")}[aria-selected=true]")
       # A text that equals an option except for its case selects that option.
-      |> type(search(id), "datenschutz")
+      |> type(input(id), "datenschutz")
       |> refute_has(create)
-      |> assert_has("#{option(id, "Datenschutz")}[data-active]")
-      |> press(search(id), "Enter")
+      |> press(input(id), "Enter")
       |> assert_state(id, values: ~w(Wasser Datenschutz))
-      |> assert_has(search(id), value: "")
-      # An accent makes a different text: "Mull" is added, although the search also shows "Müll".
-      |> type(search(id), "Mull")
+      |> assert_status(id, "Datenschutz added")
+      # Down Arrow moves into the suggestions: the row that adds the text first, then the options. An accent makes a
+      # different text, so "Mull" is added, although the search also shows "Müll".
+      |> type(input(id), "Mull")
       |> assert_has(create, text: "Mull")
+      |> press(input(id), "ArrowDown")
       |> assert_has("#{create}[data-active]")
-      |> press(search(id), "ArrowDown")
+      |> assert_has("#{input(id)}[aria-activedescendant='#{id}-create']")
+      |> press(input(id), "ArrowDown")
       |> assert_has("#{option(id, "Müll")}[data-active]")
-      |> press(search(id), "ArrowUp")
-      |> assert_has("#{create}[data-active]")
-      |> press(search(id), "Enter")
+      |> press(input(id), "ArrowUp")
+      |> press(input(id), "Enter")
       |> assert_state(id, values: ~w(Wasser Datenschutz Mull))
       # A text that equals the value of an option selects it, although the search does not find its label.
-      |> type(search(id), "POWER")
+      |> type(input(id), "POWER")
       |> refute_has(create)
-      |> assert_has("#{option(id, "power")}[data-active]", text: "Strom")
-      |> press(search(id), "Enter")
+      |> press(input(id), "Enter")
+      |> assert_state(id,
+        values: ~w(Wasser Datenschutz Mull power),
+        badges: [
+          ["Wasser", "Wasser", true],
+          ["Datenschutz", "Datenschutz", true],
+          ["Mull", "Mull", true],
+          ["power", "Strom", true]
+        ]
+      )
+      # A text that equals a disabled option is not added and stays in the input; Escape on the closed popup clears it.
+      |> type(input(id), "gesperrt")
+      |> press(input(id), "Enter")
+      |> assert_has(input(id), value: "gesperrt")
       |> assert_state(id, values: ~w(Wasser Datenschutz Mull power))
-      # A text that equals a disabled option or a selected value adds nothing.
-      |> type(search(id), "gesperrt")
-      |> refute_has(create)
-      |> press(search(id), "Enter")
-      |> assert_state(id, values: ~w(Wasser Datenschutz Mull power))
+      |> press(input(id), "Escape")
+      |> assert_has(input(id), value: "")
       |> assert_has("#changes", text: "Changes: 4")
+      # A click on the input opens all suggestions; choosing one toggles it and keeps the popup open for the next.
+      |> click(input(id))
+      |> assert_has("#{input(id)}[aria-expanded=true]")
+      |> click(option(id, "Müll"))
+      |> assert_state(id, values: ~w(Wasser Datenschutz Mull power Müll))
+      |> assert_has("#{input(id)}[aria-expanded=true]")
+      |> assert_has("#{option(id, "Datenschutz")}[aria-selected=true]")
+      |> click(option(id, "Müll"))
+      |> assert_state(id, values: ~w(Wasser Datenschutz Mull power))
+      |> assert_status(id, "Müll removed")
     end
 
-    test "adds the texts before a separator, stops at max and drops the text when the popup closes", %{conn: conn} do
+    test "adds the texts before a separator, stops at max and removes values with their buttons", %{conn: conn} do
       id = "combobox_labels"
       create = "##{id}-create"
+      remove = fn value -> "#{badge(id, value)} [data-part=badge-remove]" end
 
       paste = fn conn, text ->
         evaluate(conn, """
-        ((search) => {
-          search.value = #{Phoenix.json_library().encode!(text)}
-          search.dispatchEvent(new Event('input', { bubbles: true }))
-        })(document.querySelector('##{id}-popup [data-part=search]'))
+        ((input) => {
+          input.value = #{Phoenix.json_library().encode!(text)}
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+        })(document.getElementById('#{id}-input'))
         """)
       end
 
       conn
       |> visit_fixture()
-      |> open(id)
-      |> type(search(id), "rot, grün,")
+      |> type(input(id), "rot, grün,")
       |> assert_state(id, values: ~w(rot grün))
-      |> assert_has(search(id), value: "")
-      # Pasted texts are added at once, and the text after the last separator stays in the search input.
+      |> assert_has(input(id), value: "")
+      # Every separator adds the text before it.
+      |> assert_status(id, "grün added")
+      # Pasted texts are added at once, and the text after the last separator stays in the input.
       |> paste.("blau,MÜLL, gelb")
       |> assert_state(id, values: ~w(rot grün blau Müll))
-      |> assert_has(search(id), value: "gelb")
+      |> assert_has(input(id), value: "gelb")
       |> assert_has(create, text: "gelb")
-      |> assert_has("#changes", text: "Changes: 3")
       |> last_change(&assert(&1["combobox"]["labels"] == ~w(rot grün blau Müll)))
       # A click on the row adds the text as well. That is the fifth value, so there is no room for another.
       |> click(create)
       |> assert_state(id, values: ~w(rot grün blau Müll gelb))
-      |> assert_focus(search(id))
-      |> type(search(id), "mehr")
-      |> refute_has(create)
+      |> assert_focus(input(id))
       |> paste.("mehr,")
       |> assert_state(id, values: ~w(rot grün blau Müll gelb))
-      # Removing a value makes room again; Escape closes the popup and drops the text.
-      |> click("#{badge(id, "rot")} [data-part=badge-remove]")
-      |> type(search(id), "verworfen")
-      |> assert_has(create, text: "verworfen")
-      |> press(search(id), "Escape")
-      |> assert_closed(id)
-      |> assert_state(id, values: ~w(grün blau Müll gelb))
+      |> type(input(id), "mehr")
+      |> refute_has(create)
+      |> press(input(id), "Enter")
+      |> assert_has(input(id), value: "mehr")
+      |> press(input(id), "Escape")
+      # A button removes its value and passes the focus on to the button that takes its place.
+      |> click(remove.("grün"))
+      |> assert_state(id, values: ~w(rot blau Müll gelb))
+      |> assert_status(id, "grün removed")
+      |> assert_focus(remove.("blau"))
+      |> press(remove.("blau"), "Enter")
+      |> assert_state(id, values: ~w(rot Müll gelb))
+      |> assert_focus(remove.("Müll"))
+      # Backspace in the empty input removes the last value.
+      |> press(input(id), "Backspace")
+      |> assert_state(id, values: ~w(rot Müll))
+      |> assert_status(id, "gelb removed")
+      # Leaving the input adds the typed text, so nothing typed is lost.
+      |> type(input(id), "lila")
+      |> click("h1")
+      |> assert_state(id, values: ~w(rot Müll lila))
+      |> assert_has(input(id), value: "")
+      |> assert_has("#last-change", text: "lila")
+      |> last_change(&assert(&1["combobox"]["labels"] == ~w(rot Müll lila)))
     end
 
-    test "sets the value of a single select and closes", %{conn: conn} do
-      id = "combobox_nickname"
+    test "is a plain text input without suggestions", %{conn: conn} do
+      id = "combobox_keywords"
 
       conn
       |> visit_fixture()
-      |> open(id)
-      |> type(search(id), "Zed")
-      |> assert_has("##{id}-create[data-active]", text: "Zed")
-      |> press(search(id), "Enter")
-      |> assert_closed(id)
-      |> assert_focus(trigger(id))
-      |> assert_state(id, anchor: "Zed", label: "Zed", placeholder: false)
-      |> assert_has("#changes", text: "Changes: 1")
-      |> last_change(&assert(&1["combobox"]["nickname"] == "Zed"))
-      # The value is listed and selected when the popup opens again; another text replaces it.
-      |> open(id)
-      |> assert_has("#{option(id, "Zed")}[aria-selected=true]")
-      |> type(search(id), "ace")
-      |> refute_has("##{id}-create")
-      |> press(search(id), "Enter")
-      |> assert_closed(id)
-      |> assert_state(id, anchor: "Ace", label: "Ace")
+      |> assert_has("#{input(id)}:not([role])")
+      |> refute_has("##{id}-popup")
+      |> type(input(id), "alpha")
+      |> press(input(id), "Enter")
+      |> assert_state(id, values: ["alpha"], badges: [["alpha", "alpha", true]])
+      |> assert_has(input(id), value: "")
+      |> evaluate("document.getElementById('last-submit').textContent", &assert(&1 == ""))
+      # A value that is there already is not added again.
+      |> type(input(id), "ALPHA")
+      |> press(input(id), "Enter")
+      |> assert_has(input(id), value: "")
+      |> assert_state(id, values: ["alpha"])
+      # Enter in the empty input submits the form, like in a text input.
+      |> press(input(id), "Enter")
+      |> assert_has("#last-submit", text: "alpha")
+      |> evaluate("document.getElementById('last-submit').textContent", fn json ->
+        assert Phoenix.json_library().decode!(json)["combobox"]["keywords"] == ["alpha"]
+      end)
     end
   end
 
@@ -819,7 +858,10 @@ defmodule Backpex.E2E.ComboboxTest do
       |> click(option("reset-outside", "b"))
       |> click("h1")
       |> assert_state("reset-outside", values: [], placeholder: true)
-      |> assert_has("#changes", text: "Changes: 4")
+      |> type(input("reset-keywords"), "beta")
+      |> press(input("reset-keywords"), "Enter")
+      |> assert_state("reset-keywords", values: ~w(alpha beta))
+      |> assert_has("#changes", text: "Changes: 5")
       |> click("#reset-button")
       |> assert_state("reset-choice", anchor: "b", label: "Option B", placeholder: false, selected: ["b"])
       |> assert_has("#reset-choice [data-part=clear]:not([hidden])")
@@ -831,17 +873,21 @@ defmodule Backpex.E2E.ComboboxTest do
         selected: ["a", "c"]
       )
       |> assert_state("reset-outside", values: ["b"], badges: [["b", "Option B", true]], selected: ["b"])
+      |> assert_state("reset-keywords", values: ["alpha"], badges: [["alpha", "alpha", true]])
+      |> assert_has(input("reset-keywords"), value: "")
       # LiveView sends the form's phx-change with the reset values one frame after the reset, and the reset fields
       # count as unused again, like native inputs.
-      |> assert_has("#changes", text: "Changes: 5")
+      |> assert_has("#changes", text: "Changes: 6")
       |> last_change(fn params ->
         assert params["reset"] == %{
                  "choice" => "b",
                  "tags" => ["a", "c"],
                  "outside" => ["b"],
+                 "keywords" => ["alpha"],
                  "_unused_choice" => "",
                  "_unused_tags" => "",
-                 "_unused_outside" => ""
+                 "_unused_outside" => "",
+                 "_unused_keywords" => ""
                }
       end)
     end
@@ -863,6 +909,13 @@ defmodule Backpex.E2E.ComboboxTest do
       |> open("reset-choice")
       |> assert_has(search("reset-choice"), value: "")
       |> assert_has("#reset-choice-listbox [data-part=option]", count: 3)
+      # A tags input closes its popup and empties its input.
+      |> type(input("reset-keywords"), "Op")
+      |> assert_has("#{input("reset-keywords")}[aria-expanded=true]")
+      |> evaluate("document.getElementById('reset-form').reset()")
+      |> assert_has("#{input("reset-keywords")}[aria-expanded=false]")
+      |> assert_has(input("reset-keywords"), value: "")
+      |> assert_state("reset-keywords", values: ["alpha"])
     end
   end
 

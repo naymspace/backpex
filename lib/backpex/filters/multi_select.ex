@@ -1,7 +1,7 @@
 defmodule Backpex.Filters.MultiSelect do
   @moduledoc """
-  The multi select filter renders a `Backpex.HTML.Combobox.combobox/1` for a given list of options, hence allowing the
-  user to select multiple values.
+  The multi select filter renders a `Backpex.HTML.Combobox.select/1`, or a `Backpex.HTML.Combobox.combobox/1` with a
+  search input, for a given list of options, hence allowing the user to select multiple values.
 
   See the following example for an implementation of a multi select user filter.
 
@@ -23,8 +23,9 @@ defmodule Backpex.Filters.MultiSelect do
 
   The control shows how many values are selected, e.g. "3 selected", and the popup marks them.
 
-  The popup has a search input from eight options. Implement `c:Backpex.Filters.Select.searchable/0` to change that:
-  `true` for a search input in any case, `false` for none, or the number of options from which the popup has one.
+  The filter renders the combobox with a search input from eight options. Implement
+  `c:Backpex.Filters.Select.searchable/0` to change that: `true` for a search input in any case, `false` for none, or
+  the number of options from which the popup has one.
 
   > #### `use Backpex.Filters.MultiSelect` {: .info}
   >
@@ -111,7 +112,7 @@ defmodule Backpex.Filters.MultiSelect do
 
   def render_form(assigns) do
     ~H"""
-    <Combobox.combobox
+    <Combobox.field_select
       id={@form[@field].id}
       name={@form[@field].name}
       value={@value}
@@ -121,7 +122,7 @@ defmodule Backpex.Filters.MultiSelect do
       size="sm"
       class="mt-2"
       placeholder={to_string(@prompt)}
-      {Combobox.search_attrs(@searchable)}
+      search={@searchable}
       errors={@errors}
       live_resource={@live_resource}
       aria-label={@label || to_string(@prompt)}

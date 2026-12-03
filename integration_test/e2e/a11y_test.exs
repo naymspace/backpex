@@ -172,12 +172,20 @@ defmodule Backpex.E2E.A11yTest do
     |> assert_a11y()
     |> evaluate("document.documentElement.dataset.theme = 'dark'")
     |> assert_a11y()
-    # The row that adds the typed text of a creatable combobox.
-    |> open.("combobox_labels")
-    |> type("#combobox_labels-search", "Neu")
+    # A tags input with values, its suggestions and the active row that adds the typed text.
+    |> click("h1")
+    |> type("#combobox_labels-input", "Alt,")
+    |> type("#combobox_labels-input", "Neu")
+    |> press("#combobox_labels-input", "ArrowDown")
     |> assert_has("#combobox_labels-create[data-active]", text: "Neu")
+    |> assert_has("#combobox_labels-value [data-part=badge-remove]", count: 1)
     |> assert_a11y()
     |> evaluate("document.documentElement.dataset.theme = 'light'")
+    |> assert_a11y()
+    # A tags input without suggestions.
+    |> type("#combobox_keywords-input", "alpha")
+    |> press("#combobox_keywords-input", "Enter")
+    |> assert_has("#combobox_keywords-value [data-part=badge-remove]", count: 1)
     |> assert_a11y()
   end
 

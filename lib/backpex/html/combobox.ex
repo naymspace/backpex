@@ -1,37 +1,30 @@
 defmodule Backpex.HTML.Combobox do
   @moduledoc """
-  A select with search, multiple selection, groups and custom option markup.
+  Form controls that take values from a list: `select/1`, `combobox/1` and `tags_input/1`.
 
-  `combobox/1` is a form control: it takes a `Phoenix.HTML.FormField` (or `name` and `value`), takes part in
-  `phx-change` and submit like a native `<select>` and needs no event handlers on the server for local options. The
+  ## Which component to use
+
+    * `select/1` picks one or several options from a list that is short enough to scan. It has no text input: the admin
+      opens the popup and picks an option, or types the first letters of an option to jump to it, like a native select.
+    * `combobox/1` is a select whose popup has a search input that filters the options, in the browser or on the
+      server. Use it for long lists. The value is still one of the options.
+    * `tags_input/1` takes values the admin types, e.g. tags or e-mail addresses. Its options are only suggestions.
+
+  Each of them follows its own WAI-ARIA pattern, so screen readers announce what the control does: `select/1` is a
+  [select-only combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-select-only/),
+  `combobox/1` a button that opens a dialog with a search input and a listbox, and `tags_input/1` an
+  [editable combobox with list autocomplete](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-autocomplete-list/).
+  They share their markup, their behaviour in the browser, the formats of `options` and the form integration.
+
+  The components are form controls: they take a `Phoenix.HTML.FormField` (or `name` and `value`), take part in
+  `phx-change` and submit like a native `<select>` and need no event handlers on the server for local options. The
   behaviour in the browser comes from the `BackpexCombobox` hook, which ships with the Backpex hooks.
 
-  ## Usage
-
-  A single select with a label:
-
-      <.combobox field={@form[:country]} label="Country" options={@countries} />
-
-  A multiple select with at most three values and a clear button:
-
-      <.combobox
-        field={@form[:tags]}
-        label="Tags"
-        options={[{"Elixir", "elixir"}, {"Phoenix", "phoenix"}]}
-        multiple
-        max={3}
-        clearable
-      />
-
-  Without a field, `id` is required and `name` and `value` are passed explicitly:
-
-      <.combobox id="status" name="status" value={@status} label="Status" options={~w(draft published)} />
-
-  Give every combobox a `label` or an `aria-label`: the listbox of the popup has no other accessible name.
+  Give every component a `label` or an `aria-label`: its listbox has no other accessible name.
 
   ## Options
 
-  `options` accepts everything `Phoenix.HTML.Form.options_for_select/2` accepts, so a combobox is a drop-in for a
+  `options` accepts everything `Phoenix.HTML.Form.options_for_select/2` accepts, so `select/1` is a drop-in for a
   select input:
 
     * `"Label"`, an atom or a number: the label is the value
@@ -46,28 +39,65 @@ defmodule Backpex.HTML.Combobox do
   option with the value `""` or `nil` raises. For an empty state, set `placeholder`, and `clearable` to get back to
   it. This is the one difference to a select input, where an option with an empty value is the empty choice.
 
+  `selected_options` labels values that are not among the `options`, e.g. because a server search left them out. A
+  selected value that is in neither list is shown as is.
+
   ## Slots
 
     * `:option` renders the content of an option. It receives the normalized option map, so extra keys are available:
 
-          <.combobox field={@form[:user_id]} label="User" options={@users}>
+          <.select field={@form[:user_id]} label="User" options={@users}>
             <:option :let={user}>
               <span class="font-medium">{user.label}</span>
               <span class="text-base-content/60 text-xs">{user.email}</span>
             </:option>
-          </.combobox>
+          </.select>
 
-    * `:header` and `:footer` are pinned above and below the scrolling list of options inside the popup.
-    * `:empty` replaces `no_results_text` when no option matches.
+    * `:header` and `:footer` (`select/1` and `combobox/1`) are pinned above and below the scrolling list of options
+      inside the popup.
+    * `:empty` (`select/1` and `combobox/1`) replaces `no_results_text` when there is no option to show.
 
-  The selected value and the badges always show the label, not the `:option` slot.
+  The selected value, the badges and the values of `tags_input/1` always show the label, not the `:option` slot.
 
-  ## Search input
+  ## Multiple values
 
-  The popup has a search input when the combobox has at least eight options. A shorter list is quicker to scan than to
-  search, and without a search input the combobox jumps to the option that starts with the typed characters, like a
-  native select. `search_threshold` changes the number of options for one combobox, with `0` for a search input in
-  any case, and `searchable={false}` leaves it out.
+  With `multiple`, `select/1` and `combobox/1` take several values, at most `max`. The control shows a badge for every
+  selected value and grows with them. With `display="count"`, it shows how many values are selected instead, e.g.
+  "3 selected", and keeps its height: for a control with little room, like a filter. The text after the number is
+  `selected_count_label`. The popup still marks the selected options. A disabled or readonly component shows the
+  badges in any case, as its popup doesn't open.
+
+  With `select_all` and without `max`, the popup shows the number of selected values and two buttons: "Select all"
+  selects every enabled option that the popup currently shows, "Deselect all" deselects them. In `combobox/1`, values
+  that the search hides stay as they are, so searching for "el" and selecting all adds the matches to the selection.
+  The buttons only know the options that are rendered: with `on_search`, they act on the options of the last search
+  result.
+
+  `tags_input/1` always takes several values.
+
+  ## Loading the options when the popup opens
+
+  A page with many components, e.g. one in every row of a table, does not have to render the options of each of them.
+  With `on_open`, `select/1` and `combobox/1` push an event to the server every time their popup opens, to
+  `phx-target` when it is set, and the server renders the options then:
+
+      <.select
+        id={"status-\#{@item.id}"}
+        name="status"
+        value={@item.status}
+        label="Status"
+        options={@status_options}
+        selected_options={[{@item.status_label, @item.status}]}
+        on_open="load_status_options"
+      />
+
+      def handle_event("load_status_options", %{"id" => _id}, socket) do
+        {:noreply, assign(socket, :status_options, status_options())}
+      end
+
+  Pass the option of the current value in `selected_options`, so the component shows its label before the options are
+  there. While the event is pending, the root element has the `data-loading` attribute, and a popup without options
+  shows `loading_text` instead of `no_results_text`.
 
   ## Size of the popup
 
@@ -81,7 +111,324 @@ defmodule Backpex.HTML.Combobox do
   width. While it is open, the popup keeps the width it has reached, so it does not jump when a search leaves only
   short options.
 
-  ## Server search
+  ## Commands and events
+
+  The hook listens on the root element (the element with the component's `id`) for these DOM events, so other elements
+  can control the component with `Phoenix.LiveView.JS.dispatch/2`:
+
+    * `combobox:open` and `combobox:close`
+    * `combobox:clear` removes the selection
+    * `combobox:select-all` selects every enabled option that the popup currently shows, up to `max` (`multiple` only)
+
+  A button in the `:header` or `:footer` slot dispatches to its own component without `:to`, as the event bubbles to the
+  root:
+
+      <:header>
+        <button type="button" class="btn btn-ghost btn-xs" phx-click={JS.dispatch("combobox:select-all")}>
+          Select all
+        </button>
+      </:header>
+
+  After every change by the user the root dispatches a bubbling `combobox:change` event with the new value in
+  `event.detail.value`: a string, or a list of strings for several values. It dispatches `combobox:opened` when the
+  popup has opened and `combobox:closed` when it has closed, whatever opened or closed it.
+
+  ## Form integration
+
+  The components render these form controls:
+
+    * an *anchor* input with the plain `name`. It is a hidden text input, not `type="hidden"`. For a single value it
+      holds the value, for several values it holds an empty string, so that the field is submitted when nothing is
+      selected
+    * for several values, one `type="hidden"` input named `name[]` per selected value
+
+  After every change the hook dispatches `input` and `change` events on the anchor input. LiveView then sends the
+  form's `phx-change` event with `_target` set to the field name. LiveView marks fields whose inputs are all of type
+  `hidden` as used from the start, so the anchor input is a text input: like other inputs, the field counts as unused,
+  and `field` shows no errors, until the user changed the component (see `Phoenix.Component.used_input?/1`). The
+  search input of `combobox/1` and the text input of `tags_input/1` have no name and are never submitted.
+
+  The hook changes the selection in the browser right away and takes the value the server renders whenever a patch
+  changes it. A form that tracks its params with `phx-change`, as usual, therefore keeps the selection across patches,
+  and a `phx-change` handler that replaces the chosen value with another one shows that value. Like a native input, a
+  component keeps the admin's choice when the server renders the same value as before, since such a patch does not
+  touch the field.
+
+  A form `reset` brings back the selection the server rendered last, as it does for a native `<select>`, and LiveView
+  then sends the form's `phx-change` with the reset values. This also works for a component that belongs to the form
+  through a `form` attribute.
+
+  `phx-debounce` and `phx-throttle` are passed on to the anchor input, so they delay or limit the `phx-change` event of
+  the component like they do for an input. With `phx-debounce="blur"` the event is sent when focus leaves the
+  component.
+
+  A `disabled` component puts `disabled` on its inputs, so the value is not submitted. A `readonly` component still
+  submits its value. Neither renders the popup or the hook. A `form` attribute is passed on to the inputs.
+  """
+  use BackpexWeb, :html
+
+  import Backpex.HTML.CoreComponents, only: [icon: 1]
+
+  alias Backpex.HTML.Combobox.Core
+  alias Phoenix.HTML.FormField
+
+  require Backpex
+
+  # A search input pays off when the list is too long to scan.
+  @default_search_threshold 8
+
+  # The attributes only `combobox/1` has, which `field_select/1` leaves out for `select/1`.
+  @search_attrs [:on_search, :search_debounce, :search_placeholder, :results_text]
+
+  @doc """
+  Renders a select: a button that opens a listbox, without a text input.
+
+  It follows the [select-only combobox](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-select-only/)
+  pattern: the focus stays on the button, which marks the active option with `aria-activedescendant`. The arrow keys,
+  Home and End move through the options, Enter and Space select, and typing the first letters of an option jumps to
+  it, like a native select. Backspace removes the last value, or clears the selection when the select is `clearable`.
+
+  A single select with a label:
+
+      <.select field={@form[:country]} label="Country" options={@countries} />
+
+  A multiple select with at most three values and a clear button:
+
+      <.select
+        field={@form[:tags]}
+        label="Tags"
+        options={[{"Elixir", "elixir"}, {"Phoenix", "phoenix"}]}
+        multiple
+        max={3}
+        clearable
+      />
+
+  Without a field, `id` is required and `name` and `value` are passed explicitly:
+
+      <.select id="status" name="status" value={@status} label="Status" options={~w(draft published)} />
+
+  For a long list, use `combobox/1`, which filters the options. See the module documentation for the options formats,
+  slots, multiple values, the events and the form integration.
+  """
+  @doc type: :component
+
+  attr :id, :any, default: nil, doc: "DOM id of the select, defaults to the id of `field`; required without `field`"
+  attr :name, :any, doc: "name of the form field; `multiple` submits the values as `name[]`"
+  attr :value, :any, doc: "the selected value, or a list of values for `multiple`"
+  attr :field, FormField, doc: "a form field struct retrieved from the form, for example: @form[:country]"
+
+  attr :label, :string, default: nil
+  attr :help_text, :string, default: nil
+  attr :errors, :list, default: []
+
+  attr :options, :list, required: true, doc: "the options, see the module documentation"
+
+  attr :selected_options, :list,
+    default: nil,
+    doc: "options for the current value that may be missing from `options`, e.g. with `on_open`"
+
+  attr :multiple, :boolean, default: false
+  attr :max, :integer, default: nil, doc: "maximum number of selected values (`multiple` only)"
+
+  attr :on_open, :string,
+    default: nil,
+    doc: "event pushed when the popup opens, e.g. to load the options only then, see the module documentation"
+
+  attr :clearable, :boolean, default: false, doc: "whether a button clears the selection"
+
+  attr :select_all, :boolean,
+    default: false,
+    doc:
+      "whether the popup shows the number of selected values and buttons to select and deselect all (`multiple` without `max` only)"
+
+  attr :display, :string,
+    default: "badges",
+    values: ~w(badges count),
+    doc: """
+    how the control of a `multiple` select shows the selection: a badge per value, or with `count` the number of
+    selected values followed by `selected_count_label`
+    """
+
+  attr :placeholder, :string, default: nil, doc: "shown when nothing is selected"
+  attr :no_results_text, :string, default: nil, doc: "shown when there is no option, unless the `:empty` slot is given"
+  attr :loading_text, :string, default: nil, doc: "shown and announced while the options of `on_open` are loading"
+  attr :clear_label, :string, default: nil, doc: "accessible name of the clear button"
+  attr :select_all_label, :string, default: nil, doc: "text of the button that selects all options"
+  attr :deselect_all_label, :string, default: nil, doc: "text of the button that deselects all options"
+  attr :selected_count_label, :string, default: nil, doc: "text after the number of selected values, e.g. `selected`"
+
+  attr :disabled, :boolean, default: false, doc: "not interactive, and the value is not submitted"
+  attr :readonly, :boolean, default: false, doc: "not interactive, but the value is submitted"
+
+  attr :size, :string, default: "md", values: ~w(xs sm md lg xl)
+
+  attr :class, :any, default: nil, doc: "additional classes for the container element"
+  attr :input_class, :any, default: nil, doc: "the classes of the control to use over defaults"
+  attr :error_class, :any, default: nil, doc: "the error classes of the control to use over defaults"
+
+  attr :popup_class, :any,
+    default: nil,
+    doc: "additional classes for the popup; they replace its default maximum size `max-h-80 max-w-sm`"
+
+  attr :translate_error_fun, :any, default: &Function.identity/1, doc: "a custom function to map form errors"
+  attr :hide_errors, :boolean, default: false, doc: "if errors should be hidden"
+  attr :live_resource, :atom, default: nil, doc: "the LiveResource used to translate the default texts"
+
+  attr :rest, :global,
+    include: ~w(form),
+    doc: """
+    attributes for the root element; `aria-*` go to the button, `form` to the inputs and `phx-debounce` and
+    `phx-throttle` to the anchor input
+    """
+
+  slot :option, doc: "custom content of an option, receives the normalized option map"
+  slot :header, doc: "content pinned above the options in the popup"
+  slot :footer, doc: "content pinned below the options in the popup"
+  slot :empty, doc: "shown when there is no option"
+
+  def select(assigns) do
+    assigns =
+      assigns
+      |> Core.prepare(:select, assigns.multiple)
+      |> Core.assign_select_texts()
+
+    assigns =
+      assigns
+      |> assign(:count_display, Core.count_display?(assigns))
+      |> assign(:select_all, Core.select_all?(assigns))
+
+    ~H"""
+    <Core.field_wrapper
+      id={@id}
+      label={@label}
+      label_for={"#{@id}-trigger"}
+      class={@class}
+      errors={@errors}
+      hide_errors={@hide_errors}
+      help_text={@help_text}
+    >
+      <%!--
+        `isolate` keeps the z-index of the clear button and the badges' remove controls inside the select, so they
+        don't show through a dropdown or sticky element that covers it.
+      --%>
+      <div
+        id={@id}
+        data-part="root"
+        phx-hook={@interactive && "BackpexCombobox"}
+        data-mode="select"
+        data-multiple={@multiple}
+        data-max={@multiple && @max}
+        data-on-open={@on_open}
+        data-default-value={@interactive && Core.default_value(@selected_values)}
+        class="group/combobox relative isolate min-w-0"
+        {@root_rest}
+      >
+        <Core.form_inputs
+          id={@id}
+          name={@name}
+          multiple={@multiple}
+          selected_values={@selected_values}
+          disabled={@disabled}
+          form={@form}
+          anchor_rest={@anchor_rest}
+        />
+        <div data-part="control" class={[Core.control_class(assigns), @interactive && "cursor-pointer"]}>
+          <Core.selection
+            id={@id}
+            selected={@selected}
+            multiple={@multiple}
+            count_display={@count_display}
+            interactive={@interactive}
+            placeholder={@placeholder}
+            selected_count_label={@selected_count_label}
+            size={@size}
+          />
+          <%!--
+            The trigger covers the whole control, so a click anywhere on it opens the popup. It stays empty, because
+            the badges and the clear button are interactive and must not be nested in a button; its accessible name is
+            the label followed by the value. The focus stays on it while the popup is open.
+          --%>
+          <button
+            id={"#{@id}-trigger"}
+            type="button"
+            role="combobox"
+            data-part="trigger"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+            aria-controls={@interactive && "#{@id}-listbox"}
+            aria-labelledby={Core.value_labelledby(@id, @label_ids, @aria_label)}
+            aria-label={@aria_label}
+            aria-describedby={@describedby}
+            aria-invalid={@errors != [] && "true"}
+            aria-readonly={@readonly && "true"}
+            disabled={@disabled}
+            class="rounded-field absolute inset-0 cursor-[inherit] outline-none"
+            {@control_rest}
+          ></button>
+          <Core.clear_button :if={@clearable and @interactive} selected={@selected} label={@clear_label} size={@size} />
+          <Core.chevron :if={@interactive} />
+        </div>
+
+        <Core.popup :if={@interactive} id={@id} class={@popup_class}>
+          <div :for={header <- @header} class="border-base-200 border-b p-2">{render_slot(header)}</div>
+          <Core.select_all_bar
+            :if={@select_all}
+            selected_values={@selected_values}
+            options={@flat_options}
+            select_all_label={@select_all_label}
+            deselect_all_label={@deselect_all_label}
+            selected_count_label={@selected_count_label}
+          />
+          <Core.listbox
+            id={@id}
+            entries={@entries}
+            multiple={@multiple}
+            selected_values={@selected_values}
+            max_reached={@max_reached}
+            content={@option}
+            label_ids={@label_ids}
+            aria_label={@aria_label}
+            size={@size}
+          />
+          <%!-- Without options that the server loads, only a select without options is empty. --%>
+          <Core.empty_state
+            :if={@on_open || @entries == []}
+            hidden={@entries != []}
+            text={@no_results_text}
+            content={@empty}
+            size={@size}
+          />
+          <Core.loading_state :if={@on_open} text={@loading_text} size={@size} />
+          <%!-- Tells screen readers that the server loads the options, or that there are none. --%>
+          <Core.status
+            :if={@on_open}
+            id={@id}
+            data-empty-text={@no_results_text}
+            data-loading-text={@loading_text}
+          />
+          <div :for={footer <- @footer} class="border-base-200 border-t p-2">{render_slot(footer)}</div>
+        </Core.popup>
+
+        <Core.badge_template :if={@multiple and @interactive and not @count_display} size={@size} />
+      </div>
+    </Core.field_wrapper>
+    """
+  end
+
+  @doc """
+  Renders a combobox: a select whose popup has a search input that filters the options.
+
+  The button opens a dialog with the search input and the listbox, and the focus moves into the search input. The
+  search input controls the listbox: the arrow keys move through the options, Enter selects, Escape closes the popup
+  and brings the focus back to the button. Typing on the button opens the popup and types into the search input.
+
+      <.combobox field={@form[:country]} label="Country" options={@countries} />
+
+  The value is one of the options. For values the admin types, use `tags_input/1`. For a list that is short enough to
+  scan, `select/1` is quicker. See the module documentation for the options formats, slots, multiple values, the events
+  and the form integration.
+
+  ## Search
 
   By default the popup filters the rendered options in the browser (case and diacritics insensitive). With
   `on_search`, it pushes an event instead and the server renders the matching options:
@@ -105,148 +452,11 @@ defmodule Backpex.HTML.Combobox do
   pushed with an empty query when the popup closes after a search. While it is pending, the root element has a
   `data-loading` attribute and the search input shows a spinner.
 
-  Pass the options of the current value in `selected_options`, as they may not be in the search results. A selected
-  value that is in neither list is shown as is.
+  Pass the options of the current value in `selected_options`, as they may not be in the search results.
 
   Screen readers don't notice options appearing and disappearing, so after a search, in the browser or on the server,
   the popup announces what it found in a live region: `results_text` with the number of options, `no_results_text`,
   or `loading_text` while the server is searching.
-
-  ## Showing the number of selected values
-
-  The control of a `multiple` combobox shows a badge for every selected value and grows with them. With
-  `display="count"`, it shows how many values are selected instead, e.g. "3 selected", and keeps its height: for a
-  combobox with little room, like a filter. The text after the number is `selected_count_label`. The popup still marks
-  the selected options.
-
-      <.combobox field={@form[:tags]} label="Tags" options={@tags} multiple display="count" />
-
-  A disabled or readonly combobox shows the badges in any case, as its popup doesn't open.
-
-  ## Select all
-
-  With `select_all`, the popup of a `multiple` combobox without `max` shows the number of selected values and two
-  buttons:
-
-      <.combobox field={@form[:tags]} label="Tags" options={@tags} multiple select_all />
-
-  "Select all" selects every enabled option that the search currently shows, "Deselect all" deselects them. Values
-  that the search hides stay as they are, so searching for "el" and selecting all adds the matches to the selection.
-  The buttons only know the options that are rendered: with `on_search`, they act on the options of the last search
-  result.
-
-  ## Creating values
-
-  With `creatable`, the text in the search input can become a value that is not among the options, e.g. for tags:
-
-      <.combobox field={@form[:tags]} label="Tags" options={@used_tags} multiple creatable separator="," />
-
-  While the text matches no option, the first row of the popup offers to add it, and Enter adds it. A text that equals
-  the label or the value of an option except for upper and lower case selects that option instead, so "elixir" does
-  not become a second value next to "Elixir". Unlike the search, this comparison keeps accents apart: "Mull" is not
-  "Müll". The arrow keys move on to the options that the search shows.
-
-  With `separator`, typing or pasting that character adds the text before it, so a `multiple` combobox takes several
-  values in one go. Closing the popup drops a text that was not added.
-
-  A value that was added is submitted like any other value and shown as it is. It is no option, so the combobox lists
-  the values of the selection that are no option after the options, where they can be deselected. `creatable` needs
-  the search input and filters in the browser: it raises with `searchable={false}` and with `on_search`.
-
-  ## Commands and events
-
-  The hook listens on the root element (the element with the combobox's `id`) for these DOM events, so other elements
-  can control the combobox with `Phoenix.LiveView.JS.dispatch/2`:
-
-    * `combobox:open` and `combobox:close`
-    * `combobox:clear` removes the selection
-    * `combobox:select-all` selects every enabled option that the search currently shows, up to `max` (`multiple`
-      only)
-
-  A button in the `:header` or `:footer` slot dispatches to its own combobox without `:to`, as the event bubbles to the
-  root:
-
-      <:header>
-        <button type="button" class="btn btn-ghost btn-xs" phx-click={JS.dispatch("combobox:select-all")}>
-          Select all
-        </button>
-      </:header>
-
-  After every change by the user the root dispatches a bubbling `combobox:change` event with the new value in
-  `event.detail.value`: a string, or a list of strings for `multiple`. It dispatches `combobox:opened` when the popup
-  has opened and `combobox:closed` when it has closed, whatever opened or closed it.
-
-  ## Loading the options when the popup opens
-
-  A page with many comboboxes, e.g. one in every row of a table, does not have to render the options of each of them.
-  With `on_open`, the combobox pushes an event to the server every time its popup opens, to `phx-target` when it is
-  set, and the server renders the options then:
-
-      <.combobox
-        id={"status-\#{@item.id}"}
-        name="status"
-        value={@item.status}
-        label="Status"
-        options={@status_options}
-        selected_options={[{@item.status_label, @item.status}]}
-        on_open="load_status_options"
-      />
-
-      def handle_event("load_status_options", %{"id" => _id}, socket) do
-        {:noreply, assign(socket, :status_options, status_options())}
-      end
-
-  Pass the option of the current value in `selected_options`, so the combobox shows its label before the options are
-  there. While the event is pending, the root element has the `data-loading` attribute, and a popup without options
-  shows `loading_text` instead of `no_results_text`.
-
-  ## Form integration
-
-  The combobox renders these form controls:
-
-    * an *anchor* input with the plain `name`. It is a hidden text input, not `type="hidden"`. For a single select it
-      holds the value, for `multiple` it holds an empty string, so that the field is submitted when nothing is selected
-    * for `multiple`, one `type="hidden"` input named `name[]` per selected value
-
-  After every change the hook dispatches `input` and `change` events on the anchor input. LiveView then sends the
-  form's `phx-change` event with `_target` set to the field name. LiveView marks fields whose inputs are all of type
-  `hidden` as used from the start, so the anchor input is a text input: like other inputs, the field counts as unused,
-  and `field` shows no errors, until the user changed the combobox (see `Phoenix.Component.used_input?/1`).
-
-  The hook changes the selection in the browser right away and takes the value the server renders whenever a patch
-  changes it. A form that tracks its params with `phx-change`, as usual, therefore keeps the selection across patches,
-  and a `phx-change` handler that replaces the chosen value with another one shows that value. Like a native input, the
-  combobox keeps the admin's choice when the server renders the same value as before, since such a patch does not
-  touch the field.
-
-  A form `reset` brings back the selection the server rendered last, as it does for a native `<select>`, and LiveView
-  then sends the form's `phx-change` with the reset values. This also works for a combobox that belongs to the form
-  through a `form` attribute.
-
-  `phx-debounce` and `phx-throttle` are passed on to the anchor input, so they delay or limit the `phx-change` event of
-  the combobox like they do for an input. With `phx-debounce="blur"` the event is sent when focus leaves the combobox.
-
-  A `disabled` combobox puts `disabled` on its inputs, so the value is not submitted. A `readonly` combobox still
-  submits its value. Neither renders the popup or the hook. A `form` attribute is passed on to the inputs.
-  """
-  use BackpexWeb, :html
-
-  import Backpex.HTML.CoreComponents, only: [icon: 1]
-  import Backpex.HTML.Form, only: [error: 1, help_text: 1]
-
-  alias Backpex.HTML.Form
-  alias Phoenix.HTML.FormField
-  alias Phoenix.LiveView.JS
-
-  require Backpex
-
-  # A search input pays off when the list is too long to scan.
-  @default_search_threshold 8
-
-  @doc """
-  Renders a combobox.
-
-  See the module documentation for the options formats, slots, server search and the events.
   """
   @doc type: :component
 
@@ -268,38 +478,34 @@ defmodule Backpex.HTML.Combobox do
   attr :multiple, :boolean, default: false
   attr :max, :integer, default: nil, doc: "maximum number of selected values (`multiple` only)"
 
-  attr :searchable, :boolean, default: true, doc: "whether the popup has a search input"
-
-  attr :search_threshold, :integer,
-    default: @default_search_threshold,
-    doc:
-      "the number of options from which the popup has a search input, `0` for one in any case; ignored with `on_search`"
-
   attr :on_search, :string, default: nil, doc: "event pushed with the query instead of filtering in the browser"
+  attr :search_debounce, :integer, default: 300, doc: "milliseconds before `on_search` is pushed"
 
   attr :on_open, :string,
     default: nil,
     doc: "event pushed when the popup opens, e.g. to load the options only then, see the module documentation"
 
-  attr :search_debounce, :integer, default: 300, doc: "milliseconds before `on_search` is pushed"
-
   attr :clearable, :boolean, default: false, doc: "whether a button clears the selection"
-
-  attr :creatable, :boolean,
-    default: false,
-    doc: "whether a text that matches no option can be added as a value, see the module documentation"
-
-  attr :separator, :string,
-    default: nil,
-    doc: "a character that adds the text typed or pasted before it, e.g. `\",\"` (`creatable` and `multiple` only)"
 
   attr :select_all, :boolean,
     default: false,
     doc:
       "whether the popup shows the number of selected values and buttons to select and deselect all (`multiple` without `max` only)"
 
+  attr :display, :string,
+    default: "badges",
+    values: ~w(badges count),
+    doc: """
+    how the control of a `multiple` combobox shows the selection: a badge per value, or with `count` the number of
+    selected values followed by `selected_count_label`
+    """
+
   attr :placeholder, :string, default: nil, doc: "shown when nothing is selected"
-  attr :search_placeholder, :string, default: nil, doc: "placeholder and accessible name of the search input"
+
+  attr :search_placeholder, :string,
+    default: nil,
+    doc: "placeholder and accessible name of the search input"
+
   attr :no_results_text, :string, default: nil, doc: "shown when no option matches, unless the `:empty` slot is given"
 
   attr :loading_text, :string,
@@ -312,22 +518,9 @@ defmodule Backpex.HTML.Combobox do
       "announced to screen readers after a search; `%{number}` stands for the number of options, e.g. `Results: %{number}`"
 
   attr :clear_label, :string, default: nil, doc: "accessible name of the clear button"
-
-  attr :create_label, :string,
-    default: nil,
-    doc: "text of the row that adds the typed text; `%{value}` stands for the text, e.g. `Add \"%{value}\"`"
-
   attr :select_all_label, :string, default: nil, doc: "text of the button that selects all options"
   attr :deselect_all_label, :string, default: nil, doc: "text of the button that deselects all options"
   attr :selected_count_label, :string, default: nil, doc: "text after the number of selected values, e.g. `selected`"
-
-  attr :display, :string,
-    default: "badges",
-    values: ~w(badges count),
-    doc: """
-    how the control of a `multiple` combobox shows the selection: a badge per value, or with `count` the number of
-    selected values followed by `selected_count_label`
-    """
 
   attr :disabled, :boolean, default: false, doc: "not interactive, and the value is not submitted"
   attr :readonly, :boolean, default: false, doc: "not interactive, but the value is submitted"
@@ -349,101 +542,38 @@ defmodule Backpex.HTML.Combobox do
   attr :rest, :global,
     include: ~w(form),
     doc: """
-    attributes for the root element; `aria-*` go to the trigger button, `form` to the inputs and `phx-debounce` and
+    attributes for the root element; `aria-*` go to the button, `form` to the inputs and `phx-debounce` and
     `phx-throttle` to the anchor input
     """
 
   slot :option, doc: "custom content of an option, receives the normalized option map"
-  slot :header, doc: "content pinned above the options in the popup"
+  slot :header, doc: "content pinned above the search input in the popup"
   slot :footer, doc: "content pinned below the options in the popup"
   slot :empty, doc: "shown when no option matches"
-
-  def combobox(%{field: %FormField{} = field} = assigns) do
-    errors = if Phoenix.Component.used_input?(field), do: field.errors, else: []
-
-    assigns
-    |> assign(field: nil, id: assigns.id || field.id)
-    |> assign(:errors, Form.translate_form_errors(errors, assigns.translate_error_fun))
-    |> assign_new(:name, fn -> field.name end)
-    |> assign_new(:value, fn -> field.value end)
-    |> combobox()
-  end
-
-  def combobox(%{id: nil}) do
-    raise ArgumentError, "Backpex.HTML.Combobox.combobox/1 requires an id when no field is given"
-  end
-
-  def combobox(%{creatable: true, searchable: false}) do
-    raise ArgumentError, "a creatable combobox needs its search input, so it can't have searchable={false}"
-  end
-
-  def combobox(%{creatable: true, on_search: on_search}) when is_binary(on_search) do
-    raise ArgumentError, "a creatable combobox filters its options in the browser, so it can't have on_search"
-  end
 
   def combobox(assigns) do
     assigns =
       assigns
-      |> assign_new(:name, fn -> nil end)
-      |> assign_new(:value, fn -> nil end)
+      |> Core.prepare(:combobox, assigns.multiple)
+      |> Core.assign_select_texts()
 
-    selected_values = selected_values(assigns.value, assigns.multiple)
-    normalized = normalize_options(assigns.options)
+    assigns =
+      assigns
+      |> assign(:count_display, Core.count_display?(assigns))
+      |> assign(:select_all, Core.select_all?(assigns))
+      |> assign(:search_placeholder, assigns.search_placeholder || Backpex.__("Search", assigns.live_resource))
+      |> assign(:results_text, Core.results_text(assigns.results_text, assigns.live_resource))
 
-    normalized =
-      if assigns.creatable,
-        do: normalized ++ created_options(normalized, selected_values, assigns.selected_options),
-        else: normalized
-
-    entries = index_entries(normalized)
-    options = flat_options(entries)
-    lookup = option_lookup(options, assigns.selected_options)
-    {aria, rest} = Map.split_with(assigns.rest, fn {key, _value} -> String.starts_with?("#{key}", "aria-") end)
-    {form, rest} = Map.pop(rest, :form)
-    {rate_limit, rest} = Map.split(rest, [:"phx-debounce", :"phx-throttle"])
-    # `false` means not set, as in HEEx attributes.
-    label_ids = (assigns.label && "#{assigns.id}-label") || aria[:"aria-labelledby"] || nil
-    aria_label = aria[:"aria-label"] || nil
-
-    assigns
-    |> assign(:entries, entries)
-    |> assign(:selected_values, selected_values)
-    |> assign(:selected, Enum.map(selected_values, &Map.get(lookup, &1, %{label: &1, value: &1, disabled: false})))
-    |> assign(:max_reached, assigns.multiple and is_integer(assigns.max) and length(selected_values) >= assigns.max)
-    |> assign(:interactive, not assigns.disabled and not assigns.readonly)
-    |> assign(:select_all, select_all?(assigns))
-    |> assign(:select_all_state, select_all_state(options, selected_values))
-    |> assign_count_display()
-    |> assign(:show_search, show_search?(assigns, length(options)))
-    |> assign_announces()
-    |> assign(:form, form)
-    |> assign(:anchor_rest, rate_limit)
-    |> assign(:root_rest, rest)
-    |> assign(:trigger_rest, Map.drop(aria, [:"aria-labelledby", :"aria-label", :"aria-describedby"]))
-    |> assign(:label_ids, label_ids)
-    |> assign(:aria_label, aria_label)
-    |> assign(:trigger_labelledby, trigger_labelledby(assigns.id, label_ids, aria_label))
-    |> assign(:describedby, describedby(assigns, aria[:"aria-describedby"]))
-    |> assign_texts()
-    |> render_combobox()
-  end
-
-  @doc false
-  # Backpex fields and filters take one setting for the search input: `true`, `false`, or the number of options from
-  # which the popup has one. Returns the matching attributes of the combobox.
-  def search_attrs(nil), do: search_attrs(default_search_threshold())
-  def search_attrs(true), do: %{searchable: true, search_threshold: 0}
-  def search_attrs(false), do: %{searchable: false}
-  def search_attrs(threshold) when is_integer(threshold), do: %{searchable: true, search_threshold: threshold}
-
-  @doc false
-  # The `search_threshold` of a combobox that sets none. Backpex's select fields and filters default to it as well.
-  def default_search_threshold, do: @default_search_threshold
-
-  defp render_combobox(assigns) do
     ~H"""
-    <div class={["fieldset py-0", @class]}>
-      <label :if={@label} id={"#{@id}-label"} for={"#{@id}-trigger"} class="label mb-1">{@label}</label>
+    <Core.field_wrapper
+      id={@id}
+      label={@label}
+      label_for={"#{@id}-trigger"}
+      class={@class}
+      errors={@errors}
+      hide_errors={@hide_errors}
+      help_text={@help_text}
+    >
       <%!--
         `isolate` keeps the z-index of the clear button and the badges' remove controls inside the combobox, so they
         don't show through a dropdown or sticky element that covers it.
@@ -452,162 +582,85 @@ defmodule Backpex.HTML.Combobox do
         id={@id}
         data-part="root"
         phx-hook={@interactive && "BackpexCombobox"}
+        data-mode="combobox"
         data-multiple={@multiple}
         data-max={@multiple && @max}
         data-on-search={@on_search}
         data-search-debounce={@on_search && @search_debounce}
         data-on-open={@on_open}
-        data-creatable={@creatable}
-        data-separator={@creatable && @multiple && @separator}
-        data-default-value={@interactive && Phoenix.json_library().encode!(@selected_values)}
+        data-default-value={@interactive && Core.default_value(@selected_values)}
         class="group/combobox relative isolate min-w-0"
         {@root_rest}
       >
-        <div data-part="inputs">
-          <%!--
-            Not type="hidden": LiveView treats a field whose inputs are all hidden as used from the start, so its errors
-            would show before the user changed the combobox.
-          --%>
-          <input
-            id={"#{@id}-anchor"}
-            type="text"
-            hidden
-            data-part="anchor"
-            name={@name}
-            value={if @multiple, do: "", else: List.first(@selected_values, "")}
-            tabindex="-1"
-            aria-hidden="true"
-            autocomplete="off"
-            disabled={@disabled}
-            form={@form}
-            {@anchor_rest}
+        <Core.form_inputs
+          id={@id}
+          name={@name}
+          multiple={@multiple}
+          selected_values={@selected_values}
+          disabled={@disabled}
+          form={@form}
+          anchor_rest={@anchor_rest}
+        />
+        <div data-part="control" class={[Core.control_class(assigns), @interactive && "cursor-pointer"]}>
+          <Core.selection
+            id={@id}
+            selected={@selected}
+            multiple={@multiple}
+            count_display={@count_display}
+            interactive={@interactive}
+            placeholder={@placeholder}
+            selected_count_label={@selected_count_label}
+            size={@size}
           />
-          <input
-            :for={value <- @selected_values}
-            :if={@multiple}
-            type="hidden"
-            name={@name && @name <> "[]"}
-            value={value}
-            disabled={@disabled}
-            form={@form}
-          />
-        </div>
-
-        <div
-          data-part="control"
-          class={[
-            "relative flex items-center gap-1",
-            @input_class || ["input h-auto min-h-(--size) w-full", control_padding_class(@size)],
-            size_class(@size),
-            @interactive && "cursor-pointer",
-            @readonly && "cursor-default",
-            @disabled && "cursor-not-allowed",
-            Form.readonly_input_class(not @interactive),
-            @errors != [] && (@error_class || "input-error border-error bg-error/10")
-          ]}
-        >
-          <div id={"#{@id}-value"} data-part="value" class="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-            <span data-part="placeholder" class="text-base-content/50 truncate" hidden={@selected != []}>
-              {@placeholder}
-            </span>
-            <span :if={not @multiple} data-part="value-label" class="truncate" hidden={@selected == []}>{selected_label(
-              @selected
-            )}</span>
-            <%!--
-              The badges are plain elements, not function components: LiveView marks the root of a function component
-              with an id and, when it is unchanged, skips it in a patch, expecting to find it in the DOM. The hook adds
-              and removes badges, so such an id could point to a badge the hook removed and leave an empty element.
-              Keep this markup in sync with the badge template below.
-            --%>
-            <span :if={@count_display} data-part="value-count" class="truncate" hidden={@selected == []} phx-no-format><span data-part="value-count-number">{length(@selected)}</span> {@selected_count_label}</span>
-            <span
-              :for={option <- @selected}
-              :if={@multiple and not @count_display}
-              data-part="badge"
-              data-value={option.value}
-              class={badge_class(@size, @interactive)}
-            >
-              <span data-part="badge-label" class="truncate">{option.label}</span>
-              <span :if={@interactive} data-part="badge-remove" aria-hidden="true" class={badge_remove_class()}>
-                <span class={badge_remove_icon_class()}></span>
-              </span>
-            </span>
-          </div>
           <%!--
-            The trigger covers the whole control, so a click anywhere on it opens the popup. It stays empty, because the
-            badges and the clear button are interactive and must not be nested in a button; its accessible name is the
-            label followed by the value.
+            The trigger covers the whole control, so a click anywhere on it opens the popup. It stays empty, because
+            the badges and the clear button are interactive and must not be nested in a button; its accessible name is
+            the label followed by the value. It opens a dialog, which takes the focus.
           --%>
           <button
             id={"#{@id}-trigger"}
             type="button"
             role="combobox"
             data-part="trigger"
-            aria-haspopup="listbox"
+            aria-haspopup="dialog"
             aria-expanded="false"
-            aria-controls={@interactive && "#{@id}-listbox"}
-            aria-labelledby={@trigger_labelledby}
+            aria-controls={@interactive && "#{@id}-popup"}
+            aria-labelledby={Core.value_labelledby(@id, @label_ids, @aria_label)}
             aria-label={@aria_label}
             aria-describedby={@describedby}
             aria-invalid={@errors != [] && "true"}
             aria-readonly={@readonly && "true"}
             disabled={@disabled}
             class="rounded-field absolute inset-0 cursor-[inherit] outline-none"
-            {@trigger_rest}
+            {@control_rest}
           ></button>
-          <button
-            :if={@clearable and @interactive}
-            type="button"
-            data-part="clear"
-            aria-label={@clear_label}
-            hidden={@selected == []}
-            class={["btn btn-ghost btn-circle btn-xs relative z-1 shrink-0", clear_size_class(@size)]}
-          >
-            <.icon name="hero-x-mark" class={clear_icon_size_class(@size)} />
-          </button>
-          <.icon
-            :if={@interactive}
-            name="hero-chevron-up-down"
-            class="pointer-events-none size-4 shrink-0 opacity-60"
-          />
+          <Core.clear_button :if={@clearable and @interactive} selected={@selected} label={@clear_label} size={@size} />
+          <Core.chevron :if={@interactive} />
         </div>
 
-        <%!--
-          A manual popover sits in the top layer while open, so no overflow container, table or modal clips it. It is
-          flex only while open (`open:`), as a display class would override the browser's style that hides a closed
-          popover.
-
-          It fades and scales in from the side of the control (`data-placement`, set by the hook), and out again: the
-          discrete transition of `display` and `overlay` keeps a closing popup in the top layer until it has faded out.
-          A closing popup takes no clicks.
-
-          The hook sets the position (`style`) and `data-placement`. Patches leave both alone: removing them for a moment
-          would resize the popup, which clamps the scroll position of the listbox, and let a closing popup jump.
-        --%>
-        <div
+        <Core.popup
           :if={@interactive}
-          id={"#{@id}-popup"}
-          data-part="popup"
-          popover="manual"
-          phx-mounted={JS.ignore_attributes(["style", "data-placement"])}
-          class={[
-            "rounded-box border-base-300 bg-base-100 text-base-content fixed inset-auto m-0 flex-col overflow-hidden border p-0 shadow-lg open:flex",
-            "origin-top-left scale-95 opacity-0 not-open:pointer-events-none open:scale-100 open:opacity-100 starting:open:scale-95 starting:open:opacity-0 data-[placement=top]:origin-bottom-left",
-            "motion-safe:transition-[opacity,scale,display,overlay] motion-safe:transition-discrete motion-safe:duration-100 motion-safe:ease-in motion-safe:open:duration-150 motion-safe:open:ease-out",
-            @popup_class || "max-h-80 max-w-sm"
-          ]}
+          id={@id}
+          class={@popup_class}
+          role="dialog"
+          aria-labelledby={@label_ids}
+          aria-label={!@label_ids && (@aria_label || @search_placeholder)}
         >
           <div :for={header <- @header} class="border-base-200 border-b p-2">{render_slot(header)}</div>
-          <div :if={@show_search} class="p-2 pb-1">
-            <label class={["input w-full", search_size_class(@size)]}>
+          <div class="p-2 pb-1">
+            <label class={["input w-full", Core.search_size_class(@size)]}>
               <.icon name="hero-magnifying-glass" class="size-4 shrink-0 opacity-60" />
+              <%!--
+                The editable combobox of the dialog: it controls the listbox and marks its active option, while the
+                button controls the dialog. Each combobox has one popup.
+              --%>
               <input
                 id={"#{@id}-search"}
                 type="text"
                 data-part="search"
                 role="combobox"
-                aria-autocomplete="list"
                 aria-expanded="false"
+                aria-autocomplete="list"
                 aria-controls={"#{@id}-listbox"}
                 aria-label={@search_placeholder}
                 placeholder={@search_placeholder}
@@ -623,58 +676,267 @@ defmodule Backpex.HTML.Combobox do
               ></span>
             </label>
           </div>
-          <%!--
-            The buttons are `aria-disabled` instead of `disabled` when they have nothing to do: a button that disables
-            itself while it has focus would drop the focus to the body.
-          --%>
-          <div
+          <Core.select_all_bar
             :if={@select_all}
-            data-part="select-all"
-            class="border-base-200 flex items-center justify-between gap-2 border-b px-3 py-1 text-xs"
+            selected_values={@selected_values}
+            options={@flat_options}
+            select_all_label={@select_all_label}
+            deselect_all_label={@deselect_all_label}
+            selected_count_label={@selected_count_label}
+          />
+          <Core.listbox
+            id={@id}
+            entries={@entries}
+            multiple={@multiple}
+            selected_values={@selected_values}
+            max_reached={@max_reached}
+            content={@option}
+            label_ids={@label_ids}
+            aria_label={@aria_label}
+            size={@size}
+          />
+          <Core.empty_state hidden={@entries != []} text={@no_results_text} content={@empty} size={@size} />
+          <Core.loading_state :if={@on_search || @on_open} text={@loading_text} size={@size} />
+          <Core.status
+            id={@id}
+            data-results-text={@results_text}
+            data-empty-text={@no_results_text}
+            data-loading-text={(@on_search || @on_open) && @loading_text}
+          />
+          <div :for={footer <- @footer} class="border-base-200 border-t p-2">{render_slot(footer)}</div>
+        </Core.popup>
+
+        <Core.badge_template :if={@multiple and @interactive and not @count_display} size={@size} />
+      </div>
+    </Core.field_wrapper>
+    """
+  end
+
+  @doc """
+  Renders a tags input: a text input that takes the values the admin types.
+
+  Enter adds the typed text as a value, and with `separator`, typing or pasting that character adds the text before it,
+  so a list like "a, b, c" becomes three values. Focus leaving the input adds the text as well, so nothing typed is
+  lost. A text that equals the label or the value of an option except for upper and lower case selects that option
+  instead, so "elixir" does not become a second value next to "Elixir". Unlike a search, this comparison keeps accents
+  apart: "Mull" is not "Müll". A value that is selected already is not added again, and `max` limits the number of
+  values.
+
+      <.tags_input field={@form[:tags]} label="Tags" options={@used_tags} separator="," />
+
+  The selected values are buttons above the input: activating one removes its value, and Backspace in the empty input
+  removes the last one. A live region announces every value that is added or removed.
+
+  ## Suggestions
+
+  With `options`, the input is an
+  [editable combobox with list autocomplete](https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-autocomplete-list/):
+  typing opens a popup with the options that contain the text (case and diacritics insensitive), and the first row
+  offers to add the text while it matches no option. The focus stays in the input. Down Arrow moves into the options,
+  Enter adds the active option or the text, and Escape closes the popup, or clears the text when it is closed. Choosing
+  an option that is selected removes it. Without `options` there is no popup, and the input is a plain text input.
+
+  A value that was added is submitted like any other value. Pass labels for values that are no option in
+  `selected_options`; other values show as they are. See the module documentation for the options formats, the events
+  and the form integration.
+  """
+  @doc type: :component
+
+  attr :id, :any, default: nil, doc: "DOM id of the tags input, defaults to the id of `field`; required without `field`"
+  attr :name, :any, doc: "name of the form field; the values are submitted as `name[]`"
+  attr :value, :any, doc: "the list of values"
+  attr :field, FormField, doc: "a form field struct retrieved from the form, for example: @form[:tags]"
+
+  attr :label, :string, default: nil
+  attr :help_text, :string, default: nil
+  attr :errors, :list, default: []
+
+  attr :options, :list, default: [], doc: "suggestions in the formats of the module documentation"
+
+  attr :selected_options, :list, default: nil, doc: "labels for values that are no option, in the options formats"
+
+  attr :max, :integer, default: nil, doc: "maximum number of values"
+
+  attr :separator, :string,
+    default: nil,
+    doc: "a character that adds the text typed or pasted before it, e.g. `\",\"`"
+
+  attr :placeholder, :string, default: nil, doc: "placeholder of the input"
+
+  attr :create_label, :string,
+    default: nil,
+    doc: "text of the row that adds the typed text; `%{value}` stands for the text, e.g. `Add \"%{value}\"`"
+
+  attr :remove_label, :string,
+    default: nil,
+    doc: "accessible name of the button of a value; `%{value}` stands for its label, e.g. `Remove %{value}`"
+
+  attr :added_text, :string,
+    default: nil,
+    doc: "announced when a value was added; `%{value}` stands for its label, e.g. `%{value} added`"
+
+  attr :removed_text, :string,
+    default: nil,
+    doc: "announced when a value was removed; `%{value}` stands for its label, e.g. `%{value} removed`"
+
+  attr :results_text, :string,
+    default: nil,
+    doc:
+      "announced to screen readers after typing; `%{number}` stands for the number of options, e.g. `Results: %{number}`"
+
+  attr :disabled, :boolean, default: false, doc: "not interactive, and the values are not submitted"
+  attr :readonly, :boolean, default: false, doc: "not interactive, but the values are submitted"
+
+  attr :size, :string, default: "md", values: ~w(xs sm md lg xl)
+
+  attr :class, :any, default: nil, doc: "additional classes for the container element"
+  attr :input_class, :any, default: nil, doc: "the classes of the control around the input to use over defaults"
+  attr :error_class, :any, default: nil, doc: "the error classes of the control to use over defaults"
+
+  attr :popup_class, :any,
+    default: nil,
+    doc: "additional classes for the popup; they replace its default maximum size `max-h-80 max-w-sm`"
+
+  attr :translate_error_fun, :any, default: &Function.identity/1, doc: "a custom function to map form errors"
+  attr :hide_errors, :boolean, default: false, doc: "if errors should be hidden"
+  attr :live_resource, :atom, default: nil, doc: "the LiveResource used to translate the default texts"
+
+  attr :rest, :global,
+    include: ~w(form),
+    doc: """
+    attributes for the root element; `aria-*` go to the input, `form` to the inputs that are submitted and
+    `phx-debounce` and `phx-throttle` to the anchor input
+    """
+
+  slot :option, doc: "custom content of an option, receives the normalized option map"
+
+  def tags_input(assigns) do
+    assigns = Core.prepare(assigns, :tags_input, true)
+    live_resource = assigns.live_resource
+
+    create_label = assigns.create_label || Backpex.__({"Add \"%{value}\"", %{value: "%{value}"}}, live_resource)
+    {create_prefix, create_suffix} = Core.split_at(create_label, "%{value}")
+    remove_label = assigns.remove_label || Backpex.__({"Remove %{value}", %{value: "%{value}"}}, live_resource)
+
+    assigns =
+      assigns
+      |> assign(:popup, assigns.interactive and assigns.entries != [])
+      |> assign(:create_prefix, create_prefix)
+      |> assign(:create_suffix, create_suffix)
+      |> assign(:remove_label, remove_label)
+      |> assign(:added_text, assigns.added_text || Backpex.__({"%{value} added", %{value: "%{value}"}}, live_resource))
+      |> assign(
+        :removed_text,
+        assigns.removed_text || Backpex.__({"%{value} removed", %{value: "%{value}"}}, live_resource)
+      )
+      |> assign(:results_text, Core.results_text(assigns.results_text, live_resource))
+
+    ~H"""
+    <Core.field_wrapper
+      id={@id}
+      label={@label}
+      label_for={"#{@id}-input"}
+      class={@class}
+      errors={@errors}
+      hide_errors={@hide_errors}
+      help_text={@help_text}
+    >
+      <div
+        id={@id}
+        data-part="root"
+        phx-hook={@interactive && "BackpexCombobox"}
+        data-mode="tags"
+        data-multiple
+        data-max={@max}
+        data-separator={@separator}
+        data-remove-label={@interactive && @remove_label}
+        data-default-value={@interactive && Core.default_value(@selected_values)}
+        class="group/combobox relative isolate min-w-0"
+        {@root_rest}
+      >
+        <Core.form_inputs
+          id={@id}
+          name={@name}
+          multiple
+          selected_values={@selected_values}
+          disabled={@disabled}
+          form={@form}
+          anchor_rest={@anchor_rest}
+        />
+        <%!--
+          The values are a list of buttons above the input, not tags inside it, which screen readers in browse mode would
+          skip. The list items are plain elements, not function components, as the hook adds and removes them; keep this
+          markup in sync with the template below.
+        --%>
+        <ul
+          id={"#{@id}-value"}
+          data-part="value"
+          aria-labelledby={@label_ids}
+          aria-label={!@label_ids && @aria_label}
+          hidden={@selected == []}
+          class="mb-1 flex flex-wrap gap-1"
+        >
+          <li
+            :for={option <- @selected}
+            data-part="badge"
+            data-value={option.value}
+            class="flex max-w-full"
           >
-            <span class="text-base-content/70">
-              <span data-part="selected-count">{length(@selected_values)}</span> {@selected_count_label}
+            <button
+              :if={@interactive}
+              type="button"
+              data-part="badge-remove"
+              aria-label={String.replace(@remove_label, "%{value}", option.label)}
+              class={tag_class(@size, true)}
+            >
+              <span data-part="badge-label" class="truncate">{option.label}</span>
+              <span class={Core.badge_remove_icon_class()} aria-hidden="true"></span>
+            </button>
+            <span :if={not @interactive} class={tag_class(@size, false)}>
+              <span data-part="badge-label" class="truncate">{option.label}</span>
             </span>
-            <span class="flex items-center gap-1">
-              <button
-                type="button"
-                data-part="select-all-button"
-                aria-disabled={@select_all_state in [:all, :empty] && "true"}
-                class="btn btn-ghost btn-xs aria-disabled:pointer-events-none aria-disabled:opacity-40"
-              >
-                {@select_all_label}
-              </button>
-              <button
-                type="button"
-                data-part="deselect-all-button"
-                aria-disabled={@select_all_state in [:none, :empty] && "true"}
-                class="btn btn-ghost btn-xs aria-disabled:pointer-events-none aria-disabled:opacity-40"
-              >
-                {@deselect_all_label}
-              </button>
-            </span>
-          </div>
-          <%!--
-            Browsers make a scrollable element a tab stop. The options are reached with the arrow keys, and Tab has to
-            leave the popup: with the list as a tab stop it would stop there, and the popup closing under it would
-            drop the focus to the body. So the list is no tab stop.
-          --%>
-          <div
-            id={"#{@id}-listbox"}
-            data-part="listbox"
-            role="listbox"
-            tabindex="-1"
-            aria-multiselectable={@multiple && "true"}
+          </li>
+        </ul>
+        <div data-part="control" class={[Core.control_class(assigns), @interactive && "cursor-text"]}>
+          <input
+            id={"#{@id}-input"}
+            type="text"
+            data-part="input"
+            role={@popup && "combobox"}
+            aria-autocomplete={@popup && "list"}
+            aria-expanded={@popup && "false"}
+            aria-controls={@popup && "#{@id}-listbox"}
             aria-labelledby={@label_ids}
-            aria-label={!@label_ids && @aria_label}
-            class={["min-h-0 overflow-y-auto overscroll-contain p-1", option_text_class(@size)]}
+            aria-label={@aria_label}
+            aria-describedby={@describedby}
+            aria-invalid={@errors != [] && "true"}
+            placeholder={@placeholder}
+            disabled={@disabled}
+            readonly={@readonly}
+            autocomplete="off"
+            spellcheck="false"
+            class="min-w-0 flex-1"
+            {@control_rest}
+          />
+        </div>
+
+        <Core.popup :if={@popup} id={@id} class={@popup_class}>
+          <Core.listbox
+            id={@id}
+            entries={@entries}
+            multiple
+            selected_values={@selected_values}
+            max_reached={@max_reached}
+            content={@option}
+            label_ids={@label_ids}
+            aria_label={@aria_label}
+            size={@size}
           >
             <%!--
-              The row that adds the typed text. The hook shows it and fills in the text while the search matches no
-              option exactly; it comes first, so Enter adds what was typed and the arrow keys move on to the options.
+              The row that adds the typed text. The hook shows it and fills in the text while the text matches no option
+              exactly; it comes first, so Down Arrow and Enter reach it first.
             --%>
             <div
-              :if={@creatable}
               id={"#{@id}-create"}
               role="option"
               data-part="create"
@@ -685,437 +947,58 @@ defmodule Backpex.HTML.Combobox do
               <.icon name="hero-plus" class="size-4 shrink-0" />
               <span class="min-w-0 flex-1 break-words" phx-no-format>{@create_prefix}<span data-part="create-value"></span>{@create_suffix}</span>
             </div>
-            <%= for entry <- @entries do %>
-              <%= case entry do %>
-                <% {:group, group_index, group_label, group_options} -> %>
-                  <div
-                    role="group"
-                    data-part="group"
-                    aria-labelledby={"#{@id}-group-#{group_index}-label"}
-                    class="not-first:mt-1"
-                  >
-                    <div
-                      id={"#{@id}-group-#{group_index}-label"}
-                      role="presentation"
-                      data-part="group-label"
-                      class="text-base-content/60 px-2 pt-2 pb-1 text-xs font-semibold"
-                    >
-                      {group_label}
-                    </div>
-                    <.combobox_option
-                      :for={{index, option} <- group_options}
-                      id={"#{@id}-option-#{index}"}
-                      option={option}
-                      multiple={@multiple}
-                      selected={option.value in @selected_values}
-                      max_reached={@max_reached}
-                      content={@option}
-                    />
-                  </div>
-                <% {:option, index, option} -> %>
-                  <.combobox_option
-                    id={"#{@id}-option-#{index}"}
-                    option={option}
-                    multiple={@multiple}
-                    selected={option.value in @selected_values}
-                    max_reached={@max_reached}
-                    content={@option}
-                  />
-              <% end %>
-            <% end %>
-          </div>
-          <div
-            :if={@announces or @entries == []}
-            data-part="empty"
-            hidden={@entries != []}
-            class={["text-base-content/60 px-3 py-2", option_text_class(@size)]}
-          >
-            <%= if @empty != [] do %>
-              {render_slot(@empty)}
-            <% else %>
-              {@no_results_text}
-            <% end %>
-          </div>
-          <%!-- The hook shows it while the server loads the options and none is there yet. --%>
-          <div
-            :if={@on_search || @on_open}
-            data-part="loading"
-            hidden
-            class={["text-base-content/60 flex items-center gap-2 px-3 py-2", option_text_class(@size)]}
-          >
-            <span class="loading loading-spinner loading-xs shrink-0" aria-hidden="true"></span>
-            {@loading_text}
-          </div>
-          <%!--
-            Tells screen readers what a search found, as they don't notice options appearing and disappearing. The
-            hook writes one of the texts into it; `phx-update="ignore"` keeps a patch from removing the text, which
-            would announce it again when the hook puts it back.
-          --%>
-          <div
-            :if={@announces}
-            id={"#{@id}-status"}
-            data-part="status"
-            role="status"
-            aria-live="polite"
-            aria-atomic="true"
-            phx-update="ignore"
-            data-results-text={@results_text}
-            data-empty-text={@no_results_text}
-            data-loading-text={(@on_search || @on_open) && @loading_text}
-            class="sr-only"
-          >
-          </div>
-          <div :for={footer <- @footer} class="border-base-200 border-t p-2">{render_slot(footer)}</div>
-        </div>
+          </Core.listbox>
+        </Core.popup>
 
-        <%!--
-          The hook clones this badge for a new value, so the server renders the badges of the selection exactly as the
-          hook does and the patch after a change does not alter them.
-        --%>
-        <template :if={@multiple and @interactive and not @count_display} data-part="badge-template">
-          <span data-part="badge" data-value="" class={badge_class(@size, true)}>
-            <span data-part="badge-label" class="truncate"></span>
-            <span data-part="badge-remove" aria-hidden="true" class={badge_remove_class()}>
-              <span class={badge_remove_icon_class()}></span>
-            </span>
-          </span>
+        <%!-- Outside the popup: values are added and removed while it is closed, too. --%>
+        <Core.status
+          :if={@interactive}
+          id={@id}
+          data-results-text={@popup && @results_text}
+          data-added-text={@added_text}
+          data-removed-text={@removed_text}
+        />
+
+        <template :if={@interactive} data-part="badge-template">
+          <li data-part="badge" data-value="" class="flex max-w-full">
+            <button type="button" data-part="badge-remove" class={tag_class(@size, true)}>
+              <span data-part="badge-label" class="truncate"></span>
+              <span class={Core.badge_remove_icon_class()} aria-hidden="true"></span>
+            </button>
+          </li>
         </template>
       </div>
-      <div :if={@errors != [] and not @hide_errors} id={"#{@id}-errors"}>
-        <.error :for={msg <- @errors}>{msg}</.error>
-      </div>
-      <.help_text :if={@help_text} id={"#{@id}-help"}>{@help_text}</.help_text>
-    </div>
+    </Core.field_wrapper>
     """
   end
 
-  attr :id, :string, required: true
-  attr :option, :map, required: true
-  attr :multiple, :boolean, required: true
-  attr :selected, :boolean, required: true
-  attr :max_reached, :boolean, required: true
-  attr :content, :list, required: true
-
-  defp combobox_option(assigns) do
-    ~H"""
-    <div
-      id={@id}
-      role="option"
-      data-part="option"
-      data-value={@option.value}
-      data-label={@option.label}
-      data-disabled={@option.disabled}
-      aria-selected={to_string(@selected)}
-      aria-disabled={(@option.disabled or (@max_reached and not @selected)) && "true"}
-      class="rounded-field group/option data-active:bg-base-200 flex cursor-pointer select-none items-center gap-2 px-2 py-1.5 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-    >
-      <span
-        :if={@multiple}
-        class="rounded-selector border-base-content/30 group-aria-selected/option:border-primary group-aria-selected/option:bg-primary group-aria-selected/option:text-primary-content flex size-4 shrink-0 items-center justify-center border"
-      >
-        <.icon name="hero-check" class="group-aria-selected/option:visible invisible size-3" />
-      </span>
-      <span class="min-w-0 flex-1 break-words">
-        <%= if @content != [] do %>
-          {render_slot(@content, @option)}
-        <% else %>
-          {@option.label}
-        <% end %>
-      </span>
-      <.icon
-        :if={not @multiple}
-        name="hero-check"
-        class="text-primary group-aria-selected/option:visible invisible size-4 shrink-0"
-      />
-    </div>
-    """
-  end
-
-  # A badge's remove control is a mouse shortcut, hidden from assistive technology: keyboard and screen reader users
-  # deselect in the listbox or with Backspace on the trigger. It is not focusable, and the hook keeps a click on it from
-  # moving focus.
-  defp badge_class(size, removable) do
+  defp tag_class(size, removable) do
     [
-      "badge badge-soft h-auto min-h-(--size) max-w-full gap-0.5",
-      badge_size_class(size),
-      if(removable, do: "badge-primary pr-1", else: "badge-neutral")
+      "badge h-auto min-h-(--size) max-w-full gap-0.5",
+      Core.badge_size_class(size),
+      if(removable, do: "hover:bg-base-200 cursor-pointer pr-1", else: "badge-neutral badge-soft")
     ]
   end
 
-  defp badge_remove_class, do: "relative z-1 flex cursor-pointer items-center opacity-70 hover:opacity-100"
+  @doc false
+  # Backpex's fields and filters take one setting for the search input: `true`, `false`, or the number of options from
+  # which the popup has one (`nil` for the default). Renders `combobox/1` when the setting asks for a search input,
+  # else `select/1` without the attributes of the search. It has no attribute declarations, so it receives the
+  # attributes as given and the component it renders sorts them.
+  def field_select(assigns) do
+    {search, assigns} = Map.pop(assigns, :search)
 
-  defp badge_remove_icon_class, do: "hero-x-mark size-3.5"
-
-  defp assign_texts(assigns) do
-    live_resource = assigns.live_resource
-
-    default_placeholder =
-      if assigns.multiple,
-        do: Backpex.__("Select options...", live_resource),
-        else: Backpex.__("Select an option...", live_resource)
-
-    assigns
-    |> assign_create_text()
-    |> assign(:placeholder, assigns.placeholder || default_placeholder)
-    |> assign(:search_placeholder, assigns.search_placeholder || Backpex.__("Search", live_resource))
-    |> assign(:no_results_text, assigns.no_results_text || Backpex.__("No options found", live_resource))
-    |> assign_status_texts()
-    |> assign(:clear_label, assigns.clear_label || Backpex.__("Clear selection", live_resource))
-    |> assign(:select_all_label, assigns.select_all_label || Backpex.__("Select all", live_resource))
-    |> assign(:deselect_all_label, assigns.deselect_all_label || Backpex.__("Deselect all", live_resource))
-    |> assign(:selected_count_label, assigns.selected_count_label || Backpex.__("selected", live_resource))
+    if search?(search, assigns.options),
+      do: combobox(assigns),
+      else: select(Map.drop(assigns, @search_attrs))
   end
 
-  # The texts of the loading state and of the live region. The translation of the results keeps the placeholder, which
-  # the hook replaces with the number of options. It is not `count`, which translators take for the plural.
-  defp assign_status_texts(assigns) do
-    live_resource = assigns.live_resource
-    results_text = assigns.results_text || Backpex.__({"Results: %{number}", %{number: "%{number}"}}, live_resource)
+  defp search?(true, _options), do: true
+  defp search?(false, _options), do: false
+  defp search?(nil, options), do: search?(@default_search_threshold, options)
+  defp search?(threshold, options) when is_integer(threshold), do: Core.option_count(options) >= threshold
 
-    assigns
-    |> assign(:loading_text, assigns.loading_text || Backpex.__("Loading...", live_resource))
-    |> assign(:results_text, results_text)
-  end
-
-  # The text of the row that adds the typed text, split at the placeholder, which is where the hook puts that text.
-  # The translation keeps the placeholder.
-  defp assign_create_text(assigns) do
-    label = assigns.create_label || Backpex.__({"Add \"%{value}\"", %{value: "%{value}"}}, assigns.live_resource)
-
-    {prefix, suffix} =
-      case String.split(label, "%{value}", parts: 2) do
-        [prefix, suffix] -> {prefix, suffix}
-        [prefix] -> {prefix, ""}
-      end
-
-    assigns
-    |> assign(:create_prefix, prefix)
-    |> assign(:create_suffix, suffix)
-  end
-
-  # Selecting all contradicts a maximum, and a single select has nothing to select all of.
-  defp select_all?(%{select_all: true, multiple: true, max: nil, disabled: false, readonly: false}), do: true
-  defp select_all?(_assigns), do: false
-
-  # How many of the options that can be selected are selected. The hook computes the same for the options the search
-  # shows.
-  defp select_all_state(options, selected_values) do
-    selectable = for %{disabled: false, value: value} <- options, do: value
-
-    case Enum.count(selectable, &(&1 in selected_values)) do
-      _count when selectable == [] -> :empty
-      0 -> :none
-      count when count == length(selectable) -> :all
-      _count -> :some
-    end
-  end
-
-  # Whether the control shows the number of selected values instead of a badge for each. Not without a popup, where
-  # the count would be all that is left of the selection.
-  defp assign_count_display(assigns) do
-    assign(assigns, :count_display, assigns.multiple and assigns.display == "count" and assigns.interactive)
-  end
-
-  # Whether the popup has something to tell about its options: what a search found, or that the server loads them.
-  # Only then it has the live region, and the empty state while it has options: without a search and without the
-  # server loading them, only a combobox without options is empty.
-  defp assign_announces(assigns) do
-    assign(assigns, :announces, assigns.show_search or assigns.on_open != nil)
-  end
-
-  # The values of the selection that are no option, as options after the given ones: a creatable combobox lists
-  # them, so they can be deselected like any other value. `selected_options` may give them a label.
-  defp created_options(normalized, selected_values, selected_options) do
-    known =
-      Enum.flat_map(normalized, fn
-        {:option, option} -> [option.value]
-        {:group, _label, options} -> Enum.map(options, & &1.value)
-      end)
-
-    labelled =
-      (selected_options || [])
-      |> normalize_options()
-      |> Enum.flat_map(fn
-        {:option, option} -> [option]
-        {:group, _label, options} -> options
-      end)
-      |> Map.new(&{&1.value, &1})
-
-    for value <- selected_values, value not in known do
-      {:option, Map.get(labelled, value, %{label: value, value: value, disabled: false})}
-    end
-  end
-
-  defp show_search?(%{searchable: false}, _count), do: false
-  defp show_search?(%{creatable: true}, _count), do: true
-  defp show_search?(%{on_search: event}, _count) when is_binary(event), do: true
-  defp show_search?(%{search_threshold: nil}, count), do: count >= @default_search_threshold
-  defp show_search?(%{search_threshold: threshold}, count), do: count >= threshold
-
-  defp trigger_labelledby(id, nil, nil), do: "#{id}-value"
-  defp trigger_labelledby(id, nil, _aria_label), do: "#{id}-trigger #{id}-value"
-  defp trigger_labelledby(id, label_ids, _aria_label), do: "#{label_ids} #{id}-value"
-
-  defp describedby(assigns, extra) do
-    errors_shown? = assigns.errors != [] and not assigns.hide_errors
-
-    ids = [
-      errors_shown? && "#{assigns.id}-errors",
-      assigns.help_text && "#{assigns.id}-help",
-      extra
-    ]
-
-    case Enum.filter(ids, & &1) do
-      [] -> nil
-      ids -> Enum.join(ids, " ")
-    end
-  end
-
-  defp selected_label([option | _rest]), do: option.label
-  defp selected_label([]), do: ""
-
-  # Full literal class names, so Tailwind finds them in the source.
-  defp size_class("xs"), do: "input-xs"
-  defp size_class("sm"), do: "input-sm"
-  defp size_class("md"), do: "input-md"
-  defp size_class("lg"), do: "input-lg"
-  defp size_class("xl"), do: "input-xl"
-
-  # The padding and the clear button fit into the height of a daisyUI input of the same size, so the control is as high
-  # as an input and keeps its height when the selection changes. Badges may wrap and make it higher.
-  defp control_padding_class("xs"), do: "py-0.5"
-  defp control_padding_class(_size), do: "py-1"
-
-  defp clear_size_class("xs"), do: "size-4"
-  defp clear_size_class("sm"), do: "size-5"
-  defp clear_size_class("md"), do: "size-6"
-  defp clear_size_class("lg"), do: "size-7"
-  defp clear_size_class("xl"), do: "size-8"
-
-  defp clear_icon_size_class(size) when size in ~w(xs sm), do: "size-3"
-  defp clear_icon_size_class(size) when size in ~w(md lg), do: "size-4"
-  defp clear_icon_size_class("xl"), do: "size-5"
-
-  defp search_size_class(size) when size in ~w(xs sm), do: "input-xs"
-  defp search_size_class(size) when size in ~w(md lg), do: "input-sm"
-  defp search_size_class("xl"), do: "input-md"
-
-  defp badge_size_class(size) when size in ~w(xs sm), do: "badge-xs"
-  defp badge_size_class("md"), do: "badge-sm"
-  defp badge_size_class("lg"), do: "badge-md"
-  defp badge_size_class("xl"), do: "badge-lg"
-
-  defp option_text_class(size) when size in ~w(xs sm), do: "text-xs"
-  defp option_text_class("md"), do: "text-sm"
-  defp option_text_class("lg"), do: "text-base"
-  defp option_text_class("xl"), do: "text-lg"
-
-  defp selected_values(value, true = _multiple) do
-    value
-    |> List.wrap()
-    |> Enum.map(&stringify/1)
-    |> Enum.reject(&(&1 == ""))
-    |> Enum.uniq()
-  end
-
-  defp selected_values(value, false = _multiple) do
-    value |> List.wrap() |> List.first() |> stringify() |> List.wrap() |> Enum.reject(&(&1 == ""))
-  end
-
-  defp option_lookup(options, selected_options) do
-    selected =
-      (selected_options || [])
-      |> normalize_options()
-      |> index_entries()
-      |> flat_options()
-
-    Map.new(options ++ selected, &{&1.value, &1})
-  end
-
-  defp flat_options(entries) do
-    Enum.flat_map(entries, fn
-      {:group, _index, _label, options} -> Enum.map(options, fn {_index, option} -> option end)
-      {:option, _index, option} -> [option]
-    end)
-  end
-
-  # Numbers the options across groups, as their DOM ids are index-based: values may contain characters that are not
-  # valid in an id.
-  defp index_entries(entries) do
-    {indexed, _counts} =
-      Enum.map_reduce(entries, {0, 0}, fn
-        {:group, label, options}, {index, group_index} ->
-          indexed = Enum.with_index(options, fn option, offset -> {index + offset, option} end)
-          {{:group, group_index, label, indexed}, {index + length(options), group_index + 1}}
-
-        {:option, option}, {index, group_index} ->
-          {{:option, index, option}, {index + 1, group_index}}
-      end)
-
-    indexed
-  end
-
-  defp normalize_options(options) when is_map(options), do: options |> Enum.to_list() |> normalize_options()
-
-  defp normalize_options(options) when is_list(options) do
-    Enum.flat_map(options, fn
-      :hr -> []
-      {:hr, nil} -> []
-      {label, group} when is_list(group) or (is_map(group) and not is_struct(group)) -> [group(label, group)]
-      option -> [{:option, normalize_option(option)}]
-    end)
-  end
-
-  defp group(label, options) do
-    options =
-      options
-      |> normalize_options()
-      |> Enum.flat_map(fn
-        {:option, option} -> [option]
-        {:group, _label, options} -> options
-      end)
-
-    {:group, to_string(label), options}
-  end
-
-  defp normalize_option(option) when is_list(option), do: option |> Map.new() |> normalize_option()
-
-  defp normalize_option(%{value: value} = option) when not is_struct(option) do
-    label = Map.get(option, :key, Map.get(option, :label))
-
-    if is_nil(label) do
-      raise ArgumentError, "expected a :key or :label in combobox option #{inspect(option)}"
-    end
-
-    option
-    |> Map.delete(:key)
-    |> Map.merge(%{label: stringify(label), value: stringify(value), disabled: Map.get(option, :disabled) == true})
-    |> validate_value!(option)
-  end
-
-  defp normalize_option({label, value} = option) do
-    validate_value!(%{label: stringify(label), value: stringify(value), disabled: false}, option)
-  end
-
-  defp normalize_option(option) when is_binary(option) or is_atom(option) or is_number(option) do
-    validate_value!(%{label: stringify(option), value: stringify(option), disabled: false}, option)
-  end
-
-  defp normalize_option(option) do
-    raise ArgumentError, "invalid combobox option #{inspect(option)}"
-  end
-
-  # The empty value is how the form submits that nothing is selected, so an option with it could never be selected:
-  # the combobox would show the placeholder instead of its label.
-  defp validate_value!(%{value: ""}, option) do
-    raise ArgumentError,
-          "combobox option #{inspect(option)} has an empty value, which means that nothing is selected. " <>
-            "Remove the option and use `placeholder` with `clearable` for the empty state " <>
-            "(the `prompt` of Backpex fields and filters)"
-  end
-
-  defp validate_value!(normalized, _option), do: normalized
-
-  defp stringify(nil), do: ""
-  defp stringify(value), do: to_string(value)
+  @doc false
+  # The number of options from which Backpex's select fields and filters render a `combobox/1` instead of a `select/1`.
+  def default_search_threshold, do: @default_search_threshold
 end

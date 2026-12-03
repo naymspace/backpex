@@ -1,7 +1,7 @@
 defmodule Backpex.Filters.Select do
   @moduledoc """
-  The select filter renders a `Backpex.HTML.Combobox.combobox/1` for the implemented `options/1` and `prompt/0`
-  callbacks. The `prompt/0` callback defines the text that is shown while no option is selected.
+  The select filter renders a `Backpex.HTML.Combobox.select/1`, or a `Backpex.HTML.Combobox.combobox/1` with a search
+  input, for the implemented `options/1` and `prompt/0` callbacks. The `prompt/0` callback defines the text that is shown while no option is selected.
 
   See the following example for an implementation of an event status filter.
 
@@ -26,8 +26,9 @@ defmodule Backpex.Filters.Select do
         end
       end
 
-  The popup has a search input from eight options. Implement `c:Backpex.Filters.Select.searchable/0` to change that:
-  `true` for a search input in any case, `false` for none, or the number of options from which the popup has one.
+  The filter renders the combobox with a search input from eight options. Implement
+  `c:Backpex.Filters.Select.searchable/0` to change that: `true` for a search input in any case, `false` for none, or
+  the number of options from which the popup has one.
 
   > #### `use Backpex.Filters.Select` {: .info}
   >
@@ -125,7 +126,7 @@ defmodule Backpex.Filters.Select do
 
   def render_form(assigns) do
     ~H"""
-    <Combobox.combobox
+    <Combobox.field_select
       id={@form[@field].id}
       name={@form[@field].name}
       value={@value}
@@ -133,7 +134,7 @@ defmodule Backpex.Filters.Select do
       size="sm"
       placeholder={to_string(@prompt)}
       clearable
-      {Combobox.search_attrs(@searchable)}
+      search={@searchable}
       errors={@errors}
       live_resource={@live_resource}
       aria-label={@label || to_string(@prompt)}

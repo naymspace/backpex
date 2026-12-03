@@ -6,10 +6,15 @@ defmodule Backpex.HTML.ComboboxTest do
 
   alias Backpex.HTML.Combobox
 
-  defp render_combobox(assigns) do
+  # The shared behaviour is tested with `combobox/1`, what differs with each component.
+  defp render_combobox(assigns), do: render_with(&Combobox.combobox/1, assigns)
+  defp render_select(assigns), do: render_with(&Combobox.select/1, assigns)
+  defp render_tags(assigns), do: render_with(&Combobox.tags_input/1, assigns)
+
+  defp render_with(component, assigns) do
     assigns = if assigns[:field], do: assigns, else: Keyword.merge([id: "choice", name: "choice"], assigns)
 
-    (&Combobox.combobox/1)
+    component
     |> render_component(assigns)
     |> LazyHTML.from_fragment()
   end
@@ -341,11 +346,25 @@ defmodule Backpex.HTML.ComboboxTest do
       assert texts(readonly, "[data-part=value-label]") == ["a"]
     end
 
-    test "an interactive combobox has the hook, the popup and an empty trigger" do
-      doc = render_combobox(options: ~w(a), label: "Choice")
+    test "an interactive component has the hook and the popup, and names its control by the label" do
+      for render <- [&render_select/1, &render_combobox/1, &render_tags/1] do
+        doc = render.(options: ~w(a), label: "Choice")
 
-      assert attribute(doc, "#choice", "phx-hook") == ["BackpexCombobox"]
-      assert attribute(doc, "#choice-popup", "popover") == ["manual"]
+        assert attribute(doc, "#choice", "phx-hook") == ["BackpexCombobox"]
+        assert attribute(doc, "#choice-popup", "popover") == ["manual"]
+        assert attribute(doc, "#choice-listbox", "role") == ["listbox"]
+        assert attribute(doc, "#choice-listbox", "aria-labelledby") == ["choice-label"]
+        # No interactive content nested in a button.
+        assert count(doc, "button button, button input, button [data-part]:not([data-part=badge-label])") == 0
+      end
+    end
+  end
+
+  describe "select/1" do
+    test "is a select-only combobox: a button that keeps the focus and controls the listbox" do
+      doc = render_select(options: ~w(a b), label: "Choice")
+
+      assert attribute(doc, "#choice", "data-mode") == ["select"]
       assert attribute(doc, "#choice-trigger", "role") == ["combobox"]
       assert attribute(doc, "#choice-trigger", "type") == ["button"]
       assert attribute(doc, "#choice-trigger", "aria-haspopup") == ["listbox"]
@@ -353,27 +372,66 @@ defmodule Backpex.HTML.ComboboxTest do
       assert attribute(doc, "#choice-trigger", "aria-controls") == ["choice-listbox"]
       assert attribute(doc, "#choice-trigger", "aria-labelledby") == ["choice-label choice-value"]
       assert attribute(doc, "#choice-label", "for") == ["choice-trigger"]
-      assert attribute(doc, "#choice-listbox", "aria-labelledby") == ["choice-label"]
-      # No interactive content nested in a button.
-      assert count(doc, "button button, button input, button [data-part]") == 0
+      # The popup is no dialog and has no text input.
+      assert attribute(doc, "#choice-popup", "role") == []
+      assert count(doc, "input:not([data-part=anchor]):not([type=hidden])") == 0
+    end
+
+    test "has the live region and the loading state only for options the server loads, and the empty state without options" do
+      parts = fn opts ->
+        doc = render_select(opts)
+        {count(doc, "[data-part=status]"), count(doc, "[data-part=loading]"), count(doc, "[data-part=empty]")}
+      end
+
+      assert parts.(options: ~w(a b)) == {0, 0, 0}
+      assert parts.(options: ~w(a b), on_open: "load") == {1, 1, 1}
+      # A select without options says so, but has nothing to announce.
+      assert parts.(options: []) == {0, 0, 1}
+
+      doc = render_select(options: [], on_open: "load", loading_text: "Lädt", no_results_text: "Nichts")
+      assert attribute(doc, "#choice", "data-on-open") == ["load"]
+      assert attribute(doc, "#choice-status", "data-loading-text") == ["Lädt"]
+      assert attribute(doc, "#choice-status", "data-empty-text") == ["Nichts"]
+      # The active option tells what the popup shows, so there is no number of results to announce.
+      assert attribute(doc, "#choice-status", "data-results-text") == []
+      assert texts(doc, "[data-part=empty]") == ["Nichts"]
     end
   end
 
-  describe "search input" do
-    test "is shown from the threshold of options, unless not searchable, and always with server search" do
-      search? = fn opts -> count(render_combobox([options: ~w(a b c)] ++ opts), "[data-part=search]") == 1 end
+  describe "combobox/1" do
+    test "is a button that opens a dialog with the search input and the listbox" do
+      doc = render_combobox(options: ~w(a b), label: "Choice")
 
-      assert search?.(search_threshold: 0)
-      assert search?.(search_threshold: 3)
-      refute search?.(search_threshold: 4)
-      refute search?.(search_threshold: 0, searchable: false)
-      assert search?.(search_threshold: 4, on_search: "search")
-      refute search?.(searchable: false, on_search: "search")
+      assert attribute(doc, "#choice", "data-mode") == ["combobox"]
+      assert attribute(doc, "#choice-trigger", "role") == ["combobox"]
+      assert attribute(doc, "#choice-trigger", "aria-haspopup") == ["dialog"]
+      assert attribute(doc, "#choice-trigger", "aria-controls") == ["choice-popup"]
+      assert attribute(doc, "#choice-trigger", "aria-labelledby") == ["choice-label choice-value"]
+      assert attribute(doc, "#choice-popup", "role") == ["dialog"]
+      assert attribute(doc, "#choice-popup", "aria-labelledby") == ["choice-label"]
+      assert count(doc, "#choice-popup #choice-search") == 1
+
+      # Without a label the dialog takes the accessible name of the combobox, or else the one of the search input.
+      assert attribute(render_combobox(options: [], "aria-label": "Fruit"), "#choice-popup", "aria-label") == ["Fruit"]
+      assert attribute(render_combobox(options: []), "#choice-popup", "aria-label") == ["Search"]
+    end
+
+    test "has a search input with an id but no name, so it is never submitted, that controls the listbox" do
+      doc = render_combobox(options: ~w(a))
+
+      assert attribute(doc, "[data-part=search]", "name") == []
+      # An id instead, so browsers don't flag a form field without id or name.
+      assert attribute(doc, "[data-part=search]", "id") == ["choice-search"]
+      assert attribute(doc, "[data-part=search]", "role") == ["combobox"]
+      assert attribute(doc, "[data-part=search]", "aria-expanded") == ["false"]
+      assert attribute(doc, "[data-part=search]", "aria-autocomplete") == ["list"]
+      assert attribute(doc, "[data-part=search]", "aria-controls") == ["choice-listbox"]
+      assert attribute(doc, "[data-part=search]", "autocomplete") == ["off"]
     end
 
     test "has a spinner only when the combobox asks the server, which takes its room while invisible" do
       spinner = fn opts ->
-        [options: ~w(a b), search_threshold: 0]
+        [options: ~w(a b)]
         |> Keyword.merge(opts)
         |> render_combobox()
         |> attribute("[data-part=search-loading]", "class")
@@ -386,32 +444,8 @@ defmodule Backpex.HTML.ComboboxTest do
       assert [_class] = spinner.(on_open: "load")
     end
 
-    test "is shown from eight options by default, also for a threshold of nil" do
-      search? = fn count, opts ->
-        options = Enum.map(1..count, &"Option #{&1}")
-        count(render_combobox([options: options] ++ opts), "[data-part=search]") == 1
-      end
-
-      refute search?.(7, [])
-      assert search?.(8, [])
-      refute search?.(7, search_threshold: nil)
-      assert search?.(8, search_threshold: nil)
-    end
-
-    test "has an id but no name, so it is never submitted, and points to the listbox" do
-      doc = render_combobox(options: ~w(a), search_threshold: 0)
-
-      assert attribute(doc, "[data-part=search]", "name") == []
-      # An id instead, so browsers don't flag a form field without id or name.
-      assert attribute(doc, "[data-part=search]", "id") == ["choice-search"]
-      assert attribute(doc, "[data-part=search]", "role") == ["combobox"]
-      assert attribute(doc, "[data-part=search]", "aria-autocomplete") == ["list"]
-      assert attribute(doc, "[data-part=search]", "aria-controls") == ["choice-listbox"]
-      assert attribute(doc, "[data-part=search]", "autocomplete") == ["off"]
-    end
-
     test "has a live region with the texts the hook announces after a search" do
-      doc = render_combobox(options: ~w(a b), search_threshold: 0, on_open: "load")
+      doc = render_combobox(options: ~w(a b), on_open: "load")
 
       assert attribute(doc, "#choice-popup #choice-status", "role") == ["status"]
       assert attribute(doc, "#choice-status", "aria-live") == ["polite"]
@@ -436,22 +470,7 @@ defmodule Backpex.HTML.ComboboxTest do
       assert attribute(doc, "#choice-status", "data-loading-text") == ["Lädt"]
 
       # A search in the browser never waits for the server.
-      assert attribute(render_combobox(options: ~w(a b), search_threshold: 0), "#choice-status", "data-loading-text") ==
-               []
-    end
-
-    test "has the live region and the empty state only with a search or options the server loads" do
-      parts = fn opts ->
-        doc = render_combobox(opts)
-        {count(doc, "[data-part=status]"), count(doc, "[data-part=empty]")}
-      end
-
-      assert parts.(options: ~w(a b)) == {0, 0}
-      assert parts.(options: ~w(a b), search_threshold: 0) == {1, 1}
-      assert parts.(options: ~w(a b), on_search: "search") == {1, 1}
-      assert parts.(options: ~w(a b), on_open: "load") == {1, 1}
-      # A combobox without options says so, but has nothing to announce.
-      assert parts.(options: []) == {0, 1}
+      assert attribute(render_combobox(options: ~w(a b)), "#choice-status", "data-loading-text") == []
     end
 
     test "has a hidden loading state only when the server loads the options" do
@@ -482,13 +501,52 @@ defmodule Backpex.HTML.ComboboxTest do
     end
   end
 
-  # Backpex fields and filters take one setting for the search input.
-  describe "search_attrs/1" do
-    test "turns true, false or a number of options into the attributes of the combobox" do
-      assert Combobox.search_attrs(true) == %{searchable: true, search_threshold: 0}
-      assert Combobox.search_attrs(false) == %{searchable: false}
-      assert Combobox.search_attrs(3) == %{searchable: true, search_threshold: 3}
-      assert Combobox.search_attrs(nil) == %{searchable: true, search_threshold: 8}
+  # Backpex fields and filters take one setting for the search input and render the component it asks for.
+  describe "field_select/1" do
+    defp render_field_select(search, options, assigns \\ []) do
+      assigns = Keyword.merge([id: "choice", name: "choice", search: search, options: options], assigns)
+      (&Combobox.field_select/1) |> render_component(assigns) |> LazyHTML.from_fragment()
+    end
+
+    defp mode(doc), do: doc |> attribute("#choice", "data-mode") |> List.first()
+
+    test "renders a combobox when the setting asks for a search input, else a select" do
+      three = ~w(a b c)
+      eight = Enum.map(1..8, &"Option #{&1}")
+
+      assert mode(render_field_select(true, three)) == "combobox"
+      assert mode(render_field_select(false, eight)) == "select"
+      assert mode(render_field_select(3, three)) == "combobox"
+      assert mode(render_field_select(4, three)) == "select"
+      # From eight options by default, counting the options of groups.
+      assert mode(render_field_select(nil, Enum.take(eight, 7))) == "select"
+      assert mode(render_field_select(nil, eight)) == "combobox"
+
+      assert mode(render_field_select(nil, [{"Group", Enum.take(eight, 4)}, {"Other", Enum.drop(eight, 4)}])) ==
+               "combobox"
+    end
+
+    test "leaves out the attributes of the search for a select and passes the rest on" do
+      doc =
+        render_field_select(false, ~w(a b),
+          on_search: "search",
+          search_debounce: 50,
+          multiple: true,
+          "phx-target": "1",
+          "aria-label": "Choice"
+        )
+
+      assert mode(doc) == "select"
+      assert attribute(doc, "#choice", "data-on-search") == []
+      assert attribute(doc, "#choice", "on_search") == []
+      assert attribute(doc, "#choice", "search_debounce") == []
+      assert attribute(doc, "#choice", "data-multiple") == [""]
+      assert attribute(doc, "#choice", "phx-target") == ["1"]
+      assert attribute(doc, "#choice-trigger", "aria-label") == ["Choice"]
+
+      doc = render_field_select(true, ~w(a b), on_search: "search", search_debounce: 50)
+      assert attribute(doc, "#choice", "data-on-search") == ["search"]
+      assert attribute(doc, "#choice", "data-search-debounce") == ["50"]
     end
   end
 
@@ -523,7 +581,7 @@ defmodule Backpex.HTML.ComboboxTest do
     end
 
     test "sits between the search input and the options" do
-      doc = render_combobox(options: @select_all_options, multiple: true, select_all: true, search_threshold: 0)
+      doc = render_combobox(options: @select_all_options, multiple: true, select_all: true)
 
       in_order = "[data-part=popup] > div:has([data-part=search]) + [data-part=select-all] + [data-part=listbox]"
       assert count(doc, in_order) == 1
@@ -557,12 +615,44 @@ defmodule Backpex.HTML.ComboboxTest do
     end
   end
 
-  describe "creatable" do
-    test "renders the hidden row that adds the typed text before the options" do
-      doc = render_combobox(options: ~w(a b), multiple: true, creatable: true, separator: ",")
+  describe "tags_input/1" do
+    test "is an editable combobox with list autocomplete when it has suggestions" do
+      doc = render_tags(options: ~w(a b), label: "Tags", separator: ",", max: 3)
 
-      assert attribute(doc, "#choice", "data-creatable") == [""]
+      assert attribute(doc, "#choice", "data-mode") == ["tags"]
+      assert attribute(doc, "#choice", "data-multiple") == [""]
       assert attribute(doc, "#choice", "data-separator") == [","]
+      assert attribute(doc, "#choice", "data-max") == ["3"]
+      assert attribute(doc, "#choice-label", "for") == ["choice-input"]
+      assert attribute(doc, "#choice-input", "role") == ["combobox"]
+      assert attribute(doc, "#choice-input", "aria-autocomplete") == ["list"]
+      assert attribute(doc, "#choice-input", "aria-expanded") == ["false"]
+      assert attribute(doc, "#choice-input", "aria-controls") == ["choice-listbox"]
+      assert attribute(doc, "#choice-input", "aria-labelledby") == ["choice-label"]
+      assert attribute(doc, "#choice-input", "name") == []
+      assert attribute(doc, "#choice-listbox", "aria-multiselectable") == ["true"]
+      # No trigger: the input is the control.
+      assert count(doc, "[data-part=trigger]") == 0
+      assert attribute(doc, "#choice-popup", "role") == []
+    end
+
+    test "is a plain text input without suggestions, which needs no popup" do
+      doc = render_tags(options: [], label: "Tags")
+
+      assert count(doc, "[data-part=popup]") == 0
+
+      for name <- ~w(role aria-autocomplete aria-expanded aria-controls) do
+        assert attribute(doc, "#choice-input", name) == []
+      end
+
+      # The live region still announces additions and removals.
+      assert attribute(doc, "#choice-status", "data-added-text") == ["%{value} added"]
+      assert attribute(doc, "#choice-status", "data-results-text") == []
+    end
+
+    test "renders the hidden row that adds the typed text before the options" do
+      doc = render_tags(options: ~w(a b))
+
       assert count(doc, "#choice-listbox > [data-part=create]:first-child + [data-part=option]") == 1
       assert attribute(doc, "#choice-create", "role") == ["option"]
       assert attribute(doc, "#choice-create", "aria-selected") == ["false"]
@@ -570,64 +660,84 @@ defmodule Backpex.HTML.ComboboxTest do
       # The hook puts the typed text between the two parts of the text.
       assert texts(doc, "#choice-create") == [~s|Add ""|]
       assert count(doc, "#choice-create [data-part=create-value]:empty") == 1
-    end
 
-    test "takes the text of the row from create_label, with or without the placeholder" do
-      doc = render_combobox(options: [], creatable: true, create_label: "Neu: %{value} anlegen")
+      doc = render_tags(options: ~w(a), create_label: "Neu: %{value} anlegen")
       assert doc |> LazyHTML.query("#choice-create") |> LazyHTML.text() =~ ~r/Neu: \s*anlegen/
 
-      doc = render_combobox(options: [], creatable: true, create_label: "Create")
+      doc = render_tags(options: ~w(a), create_label: "Create")
       assert texts(doc, "#choice-create") == ["Create"]
       assert count(doc, "#choice-create [data-part=create-value]") == 1
     end
 
-    test "lists the selected values that are no option after the options" do
-      assigns = [options: [{"A", "a"}], value: ~w(new a other), multiple: true]
+    test "shows the values as a list of buttons above the input that name what they do" do
+      doc =
+        render_tags(
+          options: [{"A", "a"}],
+          value: ~w(new a other),
+          label: "Tags",
+          selected_options: [{"Other label", "other"}]
+        )
 
-      doc = render_combobox(assigns ++ [creatable: true, selected_options: [{"Other label", "other"}]])
-
-      assert options(doc) == [
-               {"choice-option-0", "a", "A", false},
-               {"choice-option-1", "new", "new", false},
-               {"choice-option-2", "other", "Other label", false}
-             ]
-
-      assert attribute(doc, "[data-part=option]", "aria-selected") == ~w(true true true)
+      assert count(doc, "#choice-value + [data-part=control] > #choice-input") == 1
+      assert attribute(doc, "ul#choice-value", "aria-labelledby") == ["choice-label"]
+      assert attribute(doc, "#choice-value", "hidden") == []
+      assert attribute(doc, "#choice-value > li[data-part=badge]", "data-value") == ~w(new a other)
       assert texts(doc, "[data-part=badge-label]") == ["new", "A", "Other label"]
-      assert submitted_params(doc) == %{"choice" => ~w(new a other)}
 
-      # Without creatable such a value is shown and submitted, but is no option.
-      doc = render_combobox(assigns)
+      assert attribute(doc, "button[data-part=badge-remove]", "aria-label") ==
+               ["Remove new", "Remove A", "Remove Other label"]
+
+      assert attribute(doc, "button[data-part=badge-remove]", "type") == ~w(button button button)
+      # Values that are no option are not listed as options.
       assert options(doc) == [{"choice-option-0", "a", "A", false}]
-      assert texts(doc, "[data-part=badge-label]") == ["new", "A", "other"]
+      assert submitted_params(doc) == %{"choice" => ~w(new a other)}
+      # The hook names the buttons it adds from the same text.
+      assert attribute(doc, "#choice", "data-remove-label") == ["Remove %{value}"]
+      assert count(doc, "template[data-part=badge-template]") == 1
+
+      empty = render_tags(options: [], value: [])
+      assert attribute(empty, "#choice-value", "hidden") == [""]
+      assert submitted_params(empty) == %{"choice" => ""}
     end
 
-    test "always has the search input, and a separator only for multiple values" do
-      doc = render_combobox(options: ~w(a), creatable: true, search_threshold: 10, separator: ",")
+    test "takes its texts from attributes" do
+      doc =
+        render_tags(
+          options: ~w(a),
+          value: ~w(a),
+          placeholder: "Add a tag",
+          remove_label: "%{value} entfernen",
+          added_text: "%{value} hinzugefügt",
+          removed_text: "%{value} entfernt",
+          results_text: "%{number} Vorschläge"
+        )
 
-      assert count(doc, "[data-part=search]") == 1
-      assert attribute(doc, "#choice", "data-separator") == []
-
-      plain = render_combobox(options: ~w(a), multiple: true, separator: ",")
-      assert attribute(plain, "#choice", "data-creatable") == []
-      assert attribute(plain, "#choice", "data-separator") == []
-      assert count(plain, "[data-part=create]") == 0
+      assert attribute(doc, "#choice-input", "placeholder") == ["Add a tag"]
+      assert attribute(doc, "button[data-part=badge-remove]", "aria-label") == ["a entfernen"]
+      assert attribute(doc, "#choice-status", "data-added-text") == ["%{value} hinzugefügt"]
+      assert attribute(doc, "#choice-status", "data-removed-text") == ["%{value} entfernt"]
+      assert attribute(doc, "#choice-status", "data-results-text") == ["%{number} Vorschläge"]
     end
 
-    test "raises without the search input and with server search" do
-      assert_raise ArgumentError, ~r/searchable=\{false\}/, fn ->
-        render_combobox(options: [], creatable: true, searchable: false)
-      end
+    test "renders the values without buttons, the popup and the hook when disabled or readonly" do
+      for {state, submitted} <- [disabled: %{}, readonly: %{"choice" => ["a", "c"]}] do
+        doc = render_tags([{state, true}, options: ~w(a b c), value: ~w(a c)])
 
-      assert_raise ArgumentError, ~r/on_search/, fn ->
-        render_combobox(options: [], creatable: true, on_search: "search")
+        assert attribute(doc, "#choice", "phx-hook") == []
+        assert count(doc, "[data-part=popup]") == 0
+        assert count(doc, "[data-part=status]") == 0
+        assert count(doc, "template") == 0
+        assert count(doc, "[data-part=badge-remove]") == 0
+        assert texts(doc, "[data-part=badge-label]") == ["a", "c"]
+        assert attribute(doc, "#choice-input", "#{state}") == [""]
+        assert submitted_params(doc) == submitted
       end
     end
   end
 
   describe "texts" do
     test "have translated defaults" do
-      doc = render_combobox(options: [], multiple: true, clearable: true, search_threshold: 0)
+      doc = render_combobox(options: [], multiple: true, clearable: true)
 
       assert texts(doc, "[data-part=placeholder]") == ["Select options..."]
       assert attribute(doc, "[data-part=search]", "placeholder") == ["Search"]
@@ -641,7 +751,6 @@ defmodule Backpex.HTML.ComboboxTest do
         render_combobox(
           options: [],
           clearable: true,
-          search_threshold: 0,
           placeholder: "Pick one",
           search_placeholder: "Find",
           no_results_text: "Nothing",
@@ -674,7 +783,7 @@ defmodule Backpex.HTML.ComboboxTest do
     end
 
     test "the empty state is hidden while there are options" do
-      assert attribute(render_combobox(options: ~w(a), search_threshold: 0), "[data-part=empty]", "hidden") == [""]
+      assert attribute(render_combobox(options: ~w(a)), "[data-part=empty]", "hidden") == [""]
       assert attribute(render_combobox(options: []), "[data-part=empty]", "hidden") == []
     end
   end

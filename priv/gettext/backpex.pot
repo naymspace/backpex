@@ -24,6 +24,14 @@ msgid "%{resource} has been edited successfully."
 msgstr ""
 
 #, elixir-autogen, elixir-format
+msgid "%{value} added"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "%{value} removed"
+msgstr ""
+
+#, elixir-autogen, elixir-format
 msgid "(%{count} total)"
 msgstr ""
 
@@ -197,6 +205,10 @@ msgstr ""
 
 #, elixir-autogen, elixir-format
 msgid "Remove %{name}"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Remove %{value}"
 msgstr ""
 
 #, elixir-autogen, elixir-format

@@ -73,7 +73,8 @@ defmodule Backpex.Fields.BelongsTo do
   @moduledoc """
   A field for handling a `belongs_to` relation.
 
-  The form and the index form render a `Backpex.HTML.Combobox.combobox/1` with all options of the `options_query`. The
+  The form and the index form render a `Backpex.HTML.Combobox.select/1` with all options of the `options_query`, or a
+  `Backpex.HTML.Combobox.combobox/1` with a search input from the number of options in `searchable_options`. The
   `prompt` is shown while no option is selected, and a field with a `prompt` has a button that clears the selection.
   Without a `prompt` the select has no empty state, like a native select: it selects its first option while the item
   has no value.
@@ -185,7 +186,7 @@ defmodule Backpex.Fields.BelongsTo do
         <:label :if={not @hide_label} align={Backpex.Field.align_label(@field_options, assigns)}>
           <Layout.input_label id={@label_id} for={"#{@form[@owner_key].id}-trigger"} text={@field_options[:label]} />
         </:label>
-        <Combobox.combobox
+        <Combobox.field_select
           field={@form[@owner_key]}
           value={selected_value(@form[@owner_key].value, @default_option, @prompt)}
           options={@options}
@@ -193,7 +194,7 @@ defmodule Backpex.Fields.BelongsTo do
           on_search={@on_search}
           placeholder={@prompt}
           clearable={@prompt != nil}
-          {@search_attrs}
+          search={@search}
           readonly={@readonly}
           translate_error_fun={Backpex.Field.translate_error_fun(@field_options, assigns)}
           help_text={Backpex.Field.help_text(@field_options, assigns)}
@@ -206,7 +207,7 @@ defmodule Backpex.Fields.BelongsTo do
           <:footer :if={@show_more}>
             <.show_more live_resource={@live_resource} target={@search_target} />
           </:footer>
-        </Combobox.combobox>
+        </Combobox.field_select>
       </Layout.field_container>
     </div>
     """
@@ -297,7 +298,7 @@ defmodule Backpex.Fields.BelongsTo do
     ~H"""
     <div>
       <BackpexForm.index_form form={@form} name={@name} item={@item} live_resource={@live_resource} class="relative">
-        <Combobox.combobox
+        <Combobox.field_select
           id={"index-form-input-#{@name}-#{LiveResource.primary_value(@item, @live_resource)}"}
           field={@form[:value]}
           options={@options}
@@ -305,7 +306,7 @@ defmodule Backpex.Fields.BelongsTo do
           on_search={@on_search}
           placeholder={@prompt}
           clearable={@prompt != nil}
-          {@search_attrs}
+          search={@search}
           value={
             selected_value(
               if(@valid, do: @value && Map.get(@value, @related_key), else: @form[:value].value),
@@ -329,7 +330,7 @@ defmodule Backpex.Fields.BelongsTo do
           <:footer :if={@show_more}>
             <.show_more live_resource={@live_resource} target={@search_target} />
           </:footer>
-        </Combobox.combobox>
+        </Combobox.field_select>
       </BackpexForm.index_form>
     </div>
     """
@@ -679,7 +680,7 @@ defmodule Backpex.Fields.BelongsTo do
     |> assign(:selected_options, Enum.reject([assigns.selected_option, assigns.default_option], &is_nil/1))
     |> assign(:on_search, "search")
     |> assign(:search_target, assigns.myself)
-    |> assign(:search_attrs, OptionsQuery.search_attrs(assigns.field_options, assigns[:options_count]))
+    |> assign(:search, OptionsQuery.search(assigns.field_options, assigns[:options_count]))
   end
 
   defp assign_local_select(assigns, options) do
@@ -690,7 +691,7 @@ defmodule Backpex.Fields.BelongsTo do
     |> assign(:show_more, false)
     |> assign(:on_search, nil)
     |> assign(:search_target, nil)
-    |> assign(:search_attrs, OptionsQuery.search_attrs(assigns.field_options, nil))
+    |> assign(:search, OptionsQuery.search(assigns.field_options, nil))
   end
 
   defp assign_link(assigns) do

@@ -146,7 +146,7 @@ defmodule Backpex.Fields.BelongsToTest do
 
   describe "render_index_form/1 with server search" do
     test "searches the options on the server and renders show more" do
-      field_options = field_options(server_search: true, query_limit: 2, index_editable: true)
+      field_options = field_options(server_search: true, query_limit: 2, index_editable: true, searchable_options: true)
 
       assigns =
         [

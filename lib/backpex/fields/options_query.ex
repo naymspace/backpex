@@ -36,18 +36,19 @@ defmodule Backpex.Fields.OptionsQuery do
   end
 
   @doc """
-  Returns the attributes of the combobox for the `searchable_options` of the field: `true`, `false`, or the number of
-  options from which it has a search input.
+  Returns the setting of the search input for the `searchable_options` of the field: `true`, `false`, or the number of
+  options from which the field renders `Backpex.HTML.Combobox.combobox/1` with a search input instead of
+  `Backpex.HTML.Combobox.select/1` (`nil` for the default).
 
-  With server search the combobox can't count the options, as it only has the loaded page, so the number counts the
+  With server search the component can't count the options, as it only has the loaded page, so the number counts the
   options of the options query, `options_count`.
   """
-  def search_attrs(field_options, options_count) do
+  def search(field_options, options_count) do
     searchable = Map.get(field_options, :searchable_options)
 
     if server_search?(field_options),
-      do: %{searchable: server_searchable?(searchable, options_count)},
-      else: Combobox.search_attrs(searchable)
+      do: server_searchable?(searchable, options_count),
+      else: searchable
   end
 
   defp server_searchable?(nil, options_count),
@@ -57,7 +58,7 @@ defmodule Backpex.Fields.OptionsQuery do
   defp server_searchable?(searchable, _options_count), do: searchable
 
   @doc """
-  Counts the options of the options query when `search_attrs/2` needs the count: with server search and a number of
+  Counts the options of the options query when `search/2` needs the count: with server search and a number of
   options as `searchable_options`. Returns `nil` otherwise.
   """
   def count_for_search(query, field_options, opts) do

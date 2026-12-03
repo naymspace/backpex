@@ -445,3 +445,146 @@ describe('BackpexCombobox events', () => {
     expect(prevented).toBe(false)
   })
 })
+
+describe('BackpexCombobox modes', () => {
+  function hookFor (mode, parts = {}, dataset = {}) {
+    const hook = Object.create(Combobox)
+    hook.el = {
+      dataset: { mode, ...dataset },
+      attributes: new Map([['data-multiple', '']]),
+      hasAttribute (name) { return this.attributes.has(name) }
+    }
+    hook.part = (name) => parts[name] ?? null
+    hook.isOpen = false
+    hook.query = ''
+    hook.labels = new Map()
+    return hook
+  }
+
+  function key (key, target) {
+    const event = { key, target, prevented: false, stopped: false }
+    event.preventDefault = () => { event.prevented = true }
+    event.stopPropagation = () => { event.stopped = true }
+    return event
+  }
+
+  test('the trigger of a select marks the active option, the text input of a combobox and a tags input does', () => {
+    const trigger = { name: 'trigger' }
+    const search = { name: 'search' }
+    const input = { name: 'input' }
+
+    expect(hookFor('select', { trigger }).activeOwner()).toBe(trigger)
+    expect(hookFor('combobox', { trigger, search }).activeOwner()).toBe(search)
+    expect(hookFor('tags', { input }).activeOwner()).toBe(input)
+
+    // The focus goes back to the search input only while it is visible.
+    const combobox = hookFor('combobox', { trigger, search })
+    expect(combobox.focusHome()).toBe(trigger)
+    combobox.isOpen = true
+    expect(combobox.focusHome()).toBe(search)
+    expect(hookFor('tags', { input }).focusHome()).toBe(input)
+  })
+
+  test('a select announces no number of results, as the active option tells what the popup shows', () => {
+    const status = { dataset: { emptyText: 'None', loadingText: 'Loading' }, textContent: '' }
+    const hook = hookFor('select', { status })
+    hook.isOpen = true
+    hook.announces = true
+
+    hook.syncStatus(3)
+    expect(status.textContent).toBe('')
+    hook.syncStatus(0)
+    expect(status.textContent).toBe('None')
+    hook.searchPending = true
+    hook.syncStatus(0)
+    expect(status.textContent).toBe('Loading')
+  })
+
+  test('a tags input adds texts up to max and tells which ones it could not add', () => {
+    const hook = hookFor('tags', {}, { max: '3' })
+    let values = ['a']
+    hook.optionData = () => [{ label: 'Apple', value: 'a', disabled: false }, { label: 'Locked', value: 'l', disabled: true }]
+    hook.selectedValues = () => values
+    hook.setSelection = (next) => { values = next }
+
+    // A selected value and the option it stands for are no new value, but they are among the values.
+    expect(hook.addTexts(['apple', 'A'])).toBe(true)
+    expect(values).toEqual(['a'])
+    expect(hook.addTexts(['new'])).toBe(true)
+    // A disabled option is not added, and the third value fills the room.
+    expect(hook.addTexts(['locked', 'more', 'most'])).toBe(false)
+    expect(values).toEqual(['a', 'new', 'more'])
+  })
+
+  test('a tags input announces the values it removed and added', () => {
+    const status = { dataset: { addedText: '%{value} added', removedText: '%{value} removed' }, textContent: '' }
+    const hook = hookFor('tags', { status })
+    hook.labels.set('a', 'Apple')
+
+    hook.announceChange(['a', 'b'], ['b', 'c'])
+    expect(status.textContent).toBe('Apple removed c added')
+
+    // Results of a search don't replace the announcement while there is nothing to search for.
+    hook.isOpen = true
+    hook.announces = false
+    hook.syncStatus(2)
+    expect(status.textContent).toBe('Apple removed c added')
+  })
+
+  test('the input of a tags input adds its text on Enter, removes the last value on Backspace and clears on Escape', () => {
+    const input = { value: 'new', focus () {} }
+    const hook = hookFor('tags', { input })
+    const calls = []
+    hook.acceptText = () => calls.push(['accept', input.value])
+    hook.close = () => calls.push(['close'])
+    hook.clearText = () => { input.value = ''; calls.push(['clear']) }
+    let values = ['a', 'b']
+    hook.selectedValues = () => values
+    hook.setSelection = (next) => { values = next }
+
+    const enter = key('Enter', input)
+    hook.handleKeydown(enter)
+    expect(enter.prevented).toBe(true)
+    expect(calls).toEqual([['accept', 'new'], ['close']])
+
+    // Backspace edits a text, and removes the last value in the empty input.
+    calls.length = 0
+    hook.handleKeydown(key('Backspace', input))
+    expect(values).toEqual(['a', 'b'])
+    input.value = ''
+    hook.handleKeydown(key('Backspace', input))
+    expect(values).toEqual(['a'])
+
+    // Enter in the empty input with a closed popup submits the form.
+    const submit = key('Enter', input)
+    hook.handleKeydown(submit)
+    expect(submit.prevented).toBe(false)
+    expect(calls).toEqual([])
+
+    // Escape on a closed popup clears the text, and else is left to a surrounding dialog.
+    input.value = 'draft'
+    const escape = key('Escape', input)
+    hook.handleKeydown(escape)
+    expect([escape.prevented, escape.stopped, input.value]).toEqual([true, true, ''])
+    const nothing = key('Escape', input)
+    hook.handleKeydown(nothing)
+    expect(nothing.stopped).toBe(false)
+  })
+
+  test('the trigger of an open combobox hands the arrow keys to its search input', () => {
+    const trigger = {}
+    let focused = 0
+    const search = { focus: () => { focused++ } }
+    const hook = hookFor('combobox', { trigger, search })
+    hook.isOpen = true
+    const moves = []
+    hook.moveActive = (direction) => moves.push(direction)
+
+    const event = key('ArrowDown', trigger)
+    hook.handleKeydown(event)
+
+    expect(focused).toBe(1)
+    expect(event.prevented).toBe(true)
+    expect(moves).toEqual(['next'])
+  })
+})

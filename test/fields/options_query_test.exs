@@ -156,12 +156,12 @@ defmodule Backpex.Fields.OptionsQueryTest do
     end
   end
 
-  describe "search_attrs/2 and count_for_search/3" do
+  describe "search/2 and count_for_search/3" do
     test "count the options of the options query for the threshold of server search" do
-      assert OptionsQuery.search_attrs(%{server_search: true}, 8) == %{searchable: true}
-      assert OptionsQuery.search_attrs(%{server_search: true}, 7) == %{searchable: false}
-      assert OptionsQuery.search_attrs(%{server_search: true, searchable_options: 2}, 2) == %{searchable: true}
-      assert OptionsQuery.search_attrs(%{server_search: true, searchable_options: true}, nil) == %{searchable: true}
+      assert OptionsQuery.search(%{server_search: true}, 8) == true
+      assert OptionsQuery.search(%{server_search: true}, 7) == false
+      assert OptionsQuery.search(%{server_search: true, searchable_options: 2}, 2) == true
+      assert OptionsQuery.search(%{server_search: true, searchable_options: true}, nil) == true
 
       query = from(User)
 
@@ -173,9 +173,10 @@ defmodule Backpex.Fields.OptionsQueryTest do
       refute_received {:aggregate, _query}
     end
 
-    test "leave the threshold to the combobox without server search" do
-      assert OptionsQuery.search_attrs(%{}, nil) == %{searchable: true, search_threshold: 8}
-      assert OptionsQuery.search_attrs(%{searchable_options: false}, 50) == %{searchable: false}
+    test "leave the threshold to the component without server search, which counts the options it renders" do
+      assert OptionsQuery.search(%{}, nil) == nil
+      assert OptionsQuery.search(%{searchable_options: 3}, nil) == 3
+      assert OptionsQuery.search(%{searchable_options: false}, 50) == false
     end
   end
 
