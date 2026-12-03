@@ -99,6 +99,30 @@ defmodule Backpex.Fields.SelectTest do
       assert anchor_value(document) == ["user"]
     end
 
+    test "renders plain values as their own label" do
+      document = render_form(["admin", "user"], "user")
+
+      assert attribute(document, "[role=option]", "data-value") == ["admin", "user"]
+      assert texts(document, "[role=option][aria-selected=true]") == ["user"]
+      assert anchor_value(document) == ["user"]
+    end
+
+    test "leaves out the separators of a native select" do
+      document = render_form([{"Admin", "admin"}, {:hr, nil}, {"User", "user"}], "user")
+
+      assert attribute(document, "[role=option]", "data-value") == ["admin", "user"]
+      assert anchor_value(document) == ["user"]
+      # The separator has no value, but it is not the empty option that names the prompt.
+      refute LazyHTML.text(document) =~ "hr"
+    end
+
+    test "selects nothing without options, a value and a prompt" do
+      document = render_form([], nil)
+
+      assert attribute(document, "[role=option]", "data-value") == []
+      assert anchor_value(document) == [""]
+    end
+
     test "renders grouped options in their groups" do
       options = [{"Europe", [Germany: "de", Austria: "at"]}, {"North America", [USA: "us"]}]
       document = render_form(options, "at")

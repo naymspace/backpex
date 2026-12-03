@@ -6,7 +6,7 @@ defmodule Backpex.HTML.Combobox.Core do
   # pattern, so a part takes what differs between them as attributes instead of asking for the component.
   #
   # The hook `BackpexCombobox` finds the parts by `data-part`; keep the names in sync with `assets/js/hooks/_combobox.js`.
-  use BackpexWeb, :html
+  use Phoenix.Component
 
   import Backpex.HTML.CoreComponents, only: [icon: 1]
   import Backpex.HTML.Form, only: [error: 1, help_text: 1]

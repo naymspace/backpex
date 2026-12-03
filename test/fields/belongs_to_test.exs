@@ -15,10 +15,13 @@ defmodule Backpex.Fields.BelongsToTest do
     end
   end
 
-  # Returns the categories the test puts into its process dictionary.
+  # Returns the categories the test puts into its process dictionary, and keeps the query it was asked for.
   defmodule CategoriesRepo do
     @moduledoc false
-    def all(_query), do: Process.get(:categories, [])
+    def all(query) do
+      Process.put(:categories_query, query)
+      Process.get(:categories, [])
+    end
   end
 
   defmodule CategoryLive do
@@ -168,6 +171,55 @@ defmodule Backpex.Fields.BelongsToTest do
       assert document |> LazyHTML.query("[data-part=value-label]") |> LazyHTML.text() == "Carl"
       assert document |> show_more_button() |> LazyHTML.attribute("phx-target") == ["1"]
     end
+  end
+
+  describe "render_index_form/1 without server search" do
+    setup do
+      Process.put(:categories, [%Category{id: 1, name: "Anna"}, %Category{id: 2, name: "Bert"}])
+      :ok
+    end
+
+    # The index view loads the options of its rows at once; a row that renders on its own has none of them.
+    test "loads the options of a row that the index view gave none" do
+      document = render_index_form([index_editable: true], queryable: Category)
+
+      assert document |> LazyHTML.query("[role=option]") |> LazyHTML.attribute("data-value") == ["1", "2"]
+      assert document |> LazyHTML.query("[data-part=value-label]") |> LazyHTML.text() == "Bert"
+      assert document |> show_more_button() |> Enum.empty?()
+    end
+
+    test "names the binding of the options query after the schema, also of a schema with a source" do
+      render_index_form([index_editable: true], queryable: Category)
+      assert Process.get(:categories_query).from.as == :category
+
+      render_index_form([index_editable: true], queryable: {"archived_categories", Category})
+      query = Process.get(:categories_query)
+      assert query.from.as == :category
+      assert query.from.source == {"archived_categories", Category}
+    end
+
+    test "names the binding of the options query by custom_alias" do
+      render_index_form([index_editable: true, custom_alias: :topic], queryable: Category)
+
+      assert Process.get(:categories_query).from.as == :topic
+    end
+  end
+
+  defp render_index_form(options, assigns) do
+    assigns =
+      [
+        name: :category,
+        field_options: field_options(options),
+        item: %{id: 7},
+        value: %{id: 2},
+        live_resource: CategoryLive,
+        related_key: :id,
+        display_field_form: :name,
+        readonly: false,
+        myself: %CID{cid: 1}
+      ] ++ assigns
+
+    (&BelongsTo.render_index_form/1) |> render_component(assigns) |> LazyHTML.from_fragment()
   end
 
   defp render_form(options, assigns) do

@@ -531,9 +531,6 @@ defmodule Backpex.Fields.BelongsTo do
         if Backpex.Field.index_editable_enabled?(assigns.field_options, assigns),
           do: assign_index_form_options(socket),
           else: socket
-
-      _assigns ->
-        socket
     end
   end
 

@@ -178,14 +178,9 @@ defmodule Backpex.Fields.HasManyThrough do
     %{assigns: %{association: association, options_base_query: query} = assigns} = socket
     %{owner_key: owner_key, related_key: related_key} = association.child
 
-    ids =
-      case Map.get(assigns, :changeset) || assigns.form.source do
-        %Changeset{} = changeset ->
-          changeset |> get_change_or_field(association.pivot.field) |> stored_ids(owner_key) |> Enum.uniq()
-
-        _source ->
-          []
-      end
+    # The form of a field is built from a changeset.
+    changeset = Map.get(assigns, :changeset) || assigns.form.source
+    ids = changeset |> get_change_or_field(association.pivot.field) |> stored_ids(owner_key) |> Enum.uniq()
 
     loaded = Map.new(assigns.option_records, &{Map.get(&1, related_key), &1})
 

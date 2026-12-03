@@ -165,7 +165,7 @@ defmodule Backpex.HTML.Combobox do
   A `disabled` component puts `disabled` on its inputs, so the value is not submitted. A `readonly` component still
   submits its value. Neither renders the popup or the hook. A `form` attribute is passed on to the inputs.
   """
-  use BackpexWeb, :html
+  use Phoenix.Component
 
   import Backpex.HTML.CoreComponents, only: [icon: 1]
 
