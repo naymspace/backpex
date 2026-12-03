@@ -41,6 +41,13 @@ defmodule DemoWeb.Live.SmokeTest do
     end
   end
 
+  test "/admin/components is rendered", %{conn: conn} do
+    conn
+    |> visit(~p"/admin/components")
+    |> assert_has("h1", text: "Components", exact: true)
+    |> assert_has("#components_tags-input")
+  end
+
   describe "resource actions" do
     test "send an email", %{conn: conn} do
       conn
