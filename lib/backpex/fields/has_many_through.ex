@@ -30,12 +30,12 @@ defmodule Backpex.Fields.HasManyThrough do
     ],
     searchable_options: [
       doc: """
-      Whether the select of the related record has a search input: `true`, `false`, or the number of options from
-      which it has one. With `server_search`, the number counts the options of the options query, not the loaded page.
-      Defaults to 8, so a short list has no search input.
+      Whether the select of the related record is `Backpex.HTML.Combobox.combobox/1`, whose popup has a search input, instead of
+      `Backpex.HTML.Combobox.select/1`. Set it to `true` for a relation whose records grow with the data. With
+      `server_search` the field always has a search input, so `false` raises a configuration error. Defaults to
+      `true` with `server_search`, else `false`.
       """,
-      type: {:or, [:boolean, :non_neg_integer]},
-      default: 8
+      type: :boolean
     ],
     server_search: [
       doc: """
@@ -162,7 +162,6 @@ defmodule Backpex.Fields.HasManyThrough do
         |> assign(options_base_query: query, offset: 0)
         |> assign_new(:search_input, fn -> "" end)
         |> OptionsQuery.assign_page(&options_opts/1)
-        |> then(&assign(&1, :options_count, count_for_search(&1.assigns)))
       end
 
     socket
@@ -201,10 +200,6 @@ defmodule Backpex.Fields.HasManyThrough do
 
         assign(socket, linked_records: linked_records, linked_records_of: {query, ids})
     end
-  end
-
-  defp count_for_search(assigns) do
-    OptionsQuery.count_for_search(assigns.options_base_query, assigns.field_options, options_opts(assigns))
   end
 
   # How the field reads its options, see `Backpex.Fields.OptionsQuery.list/3`.
@@ -453,7 +448,7 @@ defmodule Backpex.Fields.HasManyThrough do
               options={@options}
               selected_options={linked_options(@linked_records, assigns)}
               prompt={@prompt}
-              search={OptionsQuery.search(@field_options, @options_count)}
+              search={OptionsQuery.search?(@field_options)}
               on_search={OptionsQuery.server_search?(@field_options) && "search"}
               show_more={@show_more}
               target={@myself}

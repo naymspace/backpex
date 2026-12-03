@@ -174,9 +174,6 @@ defmodule Backpex.HTML.Combobox do
 
   require Backpex
 
-  # A search input pays off when the list is too long to scan.
-  @default_search_threshold 8
-
   # The attributes only `combobox/1` has, which `field_select/1` leaves out for `select/1`.
   @search_attrs [:on_search, :search_debounce, :search_placeholder, :results_text]
 
@@ -983,24 +980,12 @@ defmodule Backpex.HTML.Combobox do
   end
 
   @doc false
-  # Backpex's fields and filters take one setting for the search input: `true`, `false`, or the number of options from
-  # which the popup has one (`nil` for the default). Renders `combobox/1` when the setting asks for a search input,
-  # else `select/1` without the attributes of the search. It has no attribute declarations, so it receives the
+  # Backpex's fields and filters render `combobox/1` when `search` is `true`, else `select/1` without the attributes of
+  # the search. The field or filter decides it from its configuration, never from the number of options, so that the
+  # same field renders the same component for every item. It has no attribute declarations, so it receives the
   # attributes as given and the component it renders sorts them.
-  def field_select(assigns) do
-    {search, assigns} = Map.pop(assigns, :search)
+  def field_select(%{search: true} = assigns), do: assigns |> Map.delete(:search) |> combobox()
 
-    if search?(search, assigns.options),
-      do: combobox(assigns),
-      else: select(Map.drop(assigns, @search_attrs))
-  end
-
-  defp search?(true, _options), do: true
-  defp search?(false, _options), do: false
-  defp search?(nil, options), do: search?(@default_search_threshold, options)
-  defp search?(threshold, options) when is_integer(threshold), do: Core.option_count(options) >= threshold
-
-  @doc false
-  # The number of options from which Backpex's select fields and filters render a `combobox/1` instead of a `select/1`.
-  def default_search_threshold, do: @default_search_threshold
+  def field_select(%{search: false} = assigns),
+    do: assigns |> Map.delete(:search) |> Map.drop(@search_attrs) |> select()
 end

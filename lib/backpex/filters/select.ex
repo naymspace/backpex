@@ -26,9 +26,8 @@ defmodule Backpex.Filters.Select do
         end
       end
 
-  The filter renders the combobox with a search input from eight options. Implement
-  `c:Backpex.Filters.Select.searchable/0` to change that: `true` for a search input in any case, `false` for none, or
-  the number of options from which the popup has one.
+  The filter renders a select without a search input. Implement `c:Backpex.Filters.Select.searchable/0` to return
+  `true` for a combobox with a search input, e.g. for options that grow with the data.
 
   > #### `use Backpex.Filters.Select` {: .info}
   >
@@ -50,10 +49,11 @@ defmodule Backpex.Filters.Select do
   @callback options(assigns :: map()) :: [{String.t() | atom(), String.t() | atom()}]
 
   @doc """
-  Whether the popup has a search input that filters the options: `true`, `false`, or the number of options from which
-  it has one. Defaults to 8, so a short list has no search input.
+  Whether the filter renders `Backpex.HTML.Combobox.combobox/1`, whose popup has a search input that filters the
+  options, instead of `Backpex.HTML.Combobox.select/1`. It depends on the options the filter can have, not on how many
+  there are at the moment. Defaults to `false`.
   """
-  @callback searchable :: boolean() | non_neg_integer()
+  @callback searchable :: boolean()
 
   defmacro __using__(_opts) do
     quote do
@@ -93,7 +93,7 @@ defmodule Backpex.Filters.Select do
       end
 
       @impl Backpex.Filters.Select
-      def searchable, do: Backpex.HTML.Combobox.default_search_threshold()
+      def searchable, do: false
 
       defoverridable type: 1, changeset: 3, query: 4, render: 1, render_form: 1, searchable: 0
     end
@@ -118,9 +118,9 @@ defmodule Backpex.Filters.Select do
   attr :errors, :list, default: []
   attr :label, :string, default: nil, doc: "the label of the filter, the accessible name of the combobox"
 
-  attr :searchable, :any,
-    default: nil,
-    doc: "whether the popup has a search input: `true`, `false`, or the number of options from which it has one"
+  attr :searchable, :boolean,
+    default: false,
+    doc: "whether the filter renders a combobox with a search input instead of a select"
 
   attr :live_resource, :atom, default: nil
 
@@ -134,7 +134,7 @@ defmodule Backpex.Filters.Select do
       size="sm"
       placeholder={to_string(@prompt)}
       clearable
-      search={@searchable}
+      search={@searchable == true}
       errors={@errors}
       live_resource={@live_resource}
       aria-label={@label || to_string(@prompt)}

@@ -510,20 +510,16 @@ defmodule Backpex.HTML.ComboboxTest do
 
     defp mode(doc), do: doc |> attribute("#choice", "data-mode") |> List.first()
 
-    test "renders a combobox when the setting asks for a search input, else a select" do
-      three = ~w(a b c)
-      eight = Enum.map(1..8, &"Option #{&1}")
+    test "renders a combobox with search: true and a select with search: false, whatever the number of options" do
+      many = Enum.map(1..30, &"Option #{&1}")
 
-      assert mode(render_field_select(true, three)) == "combobox"
-      assert mode(render_field_select(false, eight)) == "select"
-      assert mode(render_field_select(3, three)) == "combobox"
-      assert mode(render_field_select(4, three)) == "select"
-      # From eight options by default, counting the options of groups.
-      assert mode(render_field_select(nil, Enum.take(eight, 7))) == "select"
-      assert mode(render_field_select(nil, eight)) == "combobox"
+      assert mode(render_field_select(true, ~w(a))) == "combobox"
+      assert mode(render_field_select(false, many)) == "select"
 
-      assert mode(render_field_select(nil, [{"Group", Enum.take(eight, 4)}, {"Other", Enum.drop(eight, 4)}])) ==
-               "combobox"
+      # The field decides, so a number or nil is no setting.
+      for search <- [nil, 8] do
+        assert_raise FunctionClauseError, fn -> render_field_select(search, many) end
+      end
     end
 
     test "leaves out the attributes of the search for a select and passes the rest on" do

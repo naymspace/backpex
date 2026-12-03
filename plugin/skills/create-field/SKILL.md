@@ -19,7 +19,7 @@ You are an expert at creating fields for Backpex, a Phoenix LiveView admin panel
 | `Backpex.Fields.Textarea` | Multi-line text inputs |
 | `Backpex.Fields.Number` | Numeric values |
 | `Backpex.Fields.Boolean` | Checkboxes / toggles |
-| `Backpex.Fields.Select` | Select with static options (search input from 8 options; `searchable_options: true`, `false` or a number changes that) |
+| `Backpex.Fields.Select` | Select with static options (no search input; `searchable_options: true` renders a combobox with one) |
 | `Backpex.Fields.MultiSelect` | Searchable select for multiple values |
 | `Backpex.Fields.Date` | Date picker |
 | `Backpex.Fields.DateTime` | Date and time picker |
@@ -27,7 +27,7 @@ You are an expert at creating fields for Backpex, a Phoenix LiveView admin panel
 | `Backpex.Fields.Currency` | Formatted currency values |
 | `Backpex.Fields.URL` | URLs with link rendering |
 | `Backpex.Fields.Email` | Email addresses |
-| `Backpex.Fields.BelongsTo` | belongs_to associations (search input from 8 options; `searchable_options: true`, `false` or a number changes that; `server_search: true` with `query_limit: 20` loads 20 options at a time and searches them on the server, for large tables) |
+| `Backpex.Fields.BelongsTo` | belongs_to associations (no search input; `searchable_options: true` for a table that grows with the data; `server_search: true` with `query_limit: 20` loads 20 options at a time and searches them on the server, for large tables) |
 | `Backpex.Fields.HasMany` | has_many associations, searched on the server (`server_search: false` loads every option) |
 | `Backpex.Fields.HasManyThrough` | has_many through associations (`searchable_options` and `server_search` as for `BelongsTo`) |
 | `Backpex.Fields.InlineCRUD` | Inline editing of embeds_many / embeds_one / has_many |

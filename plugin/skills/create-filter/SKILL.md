@@ -82,7 +82,7 @@ end
 
 Same as Select but allows multiple values. Default `query/4` does `WHERE field IN values`. Uses `prompt/0` (implement with `@impl Backpex.Filters.Select`) and `options/1` (implement with `@impl Backpex.Filters.MultiSelect`). Note: MultiSelect internally sets `@behaviour Backpex.Filters.Select` for the prompt callback.
 
-Both filters show a search input from 8 options. Override `searchable/0` (`@impl Backpex.Filters.Select`) with `true`, `false` or a number of options to change that.
+Both filters render a select without a search input. Override `searchable/0` (`@impl Backpex.Filters.Select`) to return `true` for a combobox with a search input, e.g. when the options come from a table that grows. It never depends on the number of options.
 
 ## Range Filter
 

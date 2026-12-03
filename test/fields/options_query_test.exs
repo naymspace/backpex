@@ -156,27 +156,16 @@ defmodule Backpex.Fields.OptionsQueryTest do
     end
   end
 
-  describe "search/2 and count_for_search/3" do
-    test "count the options of the options query for the threshold of server search" do
-      assert OptionsQuery.search(%{server_search: true}, 8) == true
-      assert OptionsQuery.search(%{server_search: true}, 7) == false
-      assert OptionsQuery.search(%{server_search: true, searchable_options: 2}, 2) == true
-      assert OptionsQuery.search(%{server_search: true, searchable_options: true}, nil) == true
-
-      query = from(User)
-
-      assert OptionsQuery.count_for_search(query, %{server_search: true}, @opts) == 0
-      assert_received {:aggregate, _query}
-
-      assert OptionsQuery.count_for_search(query, %{server_search: true, searchable_options: true}, @opts) == nil
-      assert OptionsQuery.count_for_search(query, %{}, @opts) == nil
-      refute_received {:aggregate, _query}
-    end
-
-    test "leave the threshold to the component without server search, which counts the options it renders" do
-      assert OptionsQuery.search(%{}, nil) == nil
-      assert OptionsQuery.search(%{searchable_options: 3}, nil) == 3
-      assert OptionsQuery.search(%{searchable_options: false}, 50) == false
+  describe "search?/2" do
+    test "is true with server search or searchable_options, never depending on the number of options" do
+      assert OptionsQuery.search?(%{server_search: true})
+      assert OptionsQuery.search?(%{server_search: true, searchable_options: true})
+      assert OptionsQuery.search?(%{searchable_options: true})
+      refute OptionsQuery.search?(%{searchable_options: false})
+      refute OptionsQuery.search?(%{})
+      # The default of the field when searchable_options is not set.
+      assert OptionsQuery.search?(%{}, true)
+      refute OptionsQuery.search?(%{searchable_options: false}, true)
     end
   end
 

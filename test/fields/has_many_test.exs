@@ -157,7 +157,7 @@ defmodule Backpex.Fields.HasManyTest do
     end
 
     test "renders a combobox that searches the options on the server" do
-      document = render_tags_form(selected: [{"3", 3}], selected_ids: [3], options_count: 8)
+      document = render_tags_form(selected: [{"3", 3}], selected_ids: [3])
       root = LazyHTML.query(document, "#change_tags")
 
       assert LazyHTML.attribute(root, "phx-hook") == ["BackpexCombobox"]
@@ -175,35 +175,27 @@ defmodule Backpex.Fields.HasManyTest do
       field_options = %{module: HasMany, label: "Tags", display_field: :id, live_resource: TagLive}
 
       document =
-        render_tags_form(field_options: Map.merge(field_options, %{server_search: false, searchable_options: 0}))
+        render_tags_form(field_options: Map.put(field_options, :server_search, false))
 
       assert document |> LazyHTML.query("#change_tags") |> LazyHTML.attribute("data-on-search") == []
       assert document |> LazyHTML.query("#change_tags-search") |> Enum.any?()
     end
 
-    test "has a search input from eight options of the options query, or as searchable_options says" do
-      search? = fn options_count, field_options ->
+    test "has a search input with server search, and without as searchable_options says" do
+      search? = fn field_options ->
         field_options =
-          Map.merge(
-            %{module: HasMany, label: "Tags", display_field: :id, live_resource: TagLive, server_search: true},
-            field_options
-          )
+          Map.merge(%{module: HasMany, label: "Tags", display_field: :id, live_resource: TagLive}, field_options)
 
-        [options_count: options_count, field_options: field_options]
+        [field_options: field_options]
         |> render_tags_form()
         |> LazyHTML.query("#change_tags-search")
         |> Enum.any?()
       end
 
-      # The page of loaded options has two options; the count is the one of the whole options query.
-      refute search?.(7, %{})
-      assert search?.(8, %{})
-      # Without a search input, it is a select, which does not search on the server.
-      assert [options_count: 7] |> render_tags_form() |> LazyHTML.query("#change_tags[data-mode=select]") |> Enum.any?()
-      assert [options_count: 7] |> render_tags_form() |> LazyHTML.query("#change_tags[data-on-search]") |> Enum.empty?()
-      assert search?.(2, %{searchable_options: true})
-      refute search?.(50, %{searchable_options: false})
-      assert search?.(3, %{searchable_options: 3})
+      assert search?.(%{server_search: true})
+      assert search?.(%{server_search: false})
+      assert search?.(%{server_search: false, searchable_options: true})
+      refute search?.(%{server_search: false, searchable_options: false})
     end
 
     test "renders show more below the options while there are more options to load" do

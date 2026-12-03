@@ -4,7 +4,6 @@ defmodule Backpex.Fields.OptionsQuery do
 
   import Ecto.Query
 
-  alias Backpex.HTML.Combobox
   alias Phoenix.HTML.Form
 
   @default_query_limit 10
@@ -21,7 +20,8 @@ defmodule Backpex.Fields.OptionsQuery do
   def query_limit(field_options), do: Map.get(field_options, :query_limit, @default_query_limit)
 
   @doc """
-  Refuses a `query_limit` without server search, as only server search loads the options page by page.
+  Refuses a `query_limit` without server search, as only server search loads the options page by page, and
+  `searchable_options: false` with server search, which searches through the search input.
   """
   def validate_search!(validated_options, {name, _options} = _field, live_resource) do
     if Keyword.has_key?(validated_options, :query_limit) and validated_options[:server_search] != true do
@@ -32,38 +32,26 @@ defmodule Backpex.Fields.OptionsQuery do
       """
     end
 
+    if validated_options[:server_search] == true and validated_options[:searchable_options] == false do
+      raise """
+      Configuration error for field "#{name}" in "#{live_resource}".
+
+      `searchable_options: false` contradicts `server_search: true`, which searches the options through the search
+      input. Set `server_search: false` for a select without a search input.
+      """
+    end
+
     validated_options
   end
 
   @doc """
-  Returns the setting of the search input for the `searchable_options` of the field: `true`, `false`, or the number of
-  options from which the field renders `Backpex.HTML.Combobox.combobox/1` with a search input instead of
-  `Backpex.HTML.Combobox.select/1` (`nil` for the default).
-
-  With server search the component can't count the options, as it only has the loaded page, so the number counts the
-  options of the options query, `options_count`.
+  Whether the field renders `Backpex.HTML.Combobox.combobox/1` with a search input instead of
+  `Backpex.HTML.Combobox.select/1`: with server search, which needs the search input, or with `searchable_options:
+  true`, which defaults to `default`. It never depends on the number of options, so a field renders the same component
+  for every item and tenant.
   """
-  def search(field_options, options_count) do
-    searchable = Map.get(field_options, :searchable_options)
-
-    if server_search?(field_options),
-      do: server_searchable?(searchable, options_count),
-      else: searchable
-  end
-
-  defp server_searchable?(nil, options_count),
-    do: server_searchable?(Combobox.default_search_threshold(), options_count)
-
-  defp server_searchable?(threshold, options_count) when is_integer(threshold), do: (options_count || 0) >= threshold
-  defp server_searchable?(searchable, _options_count), do: searchable
-
-  @doc """
-  Counts the options of the options query when `search/2` needs the count: with server search and a number of
-  options as `searchable_options`. Returns `nil` otherwise.
-  """
-  def count_for_search(query, field_options, opts) do
-    if server_search?(field_options) and Map.get(field_options, :searchable_options) not in [true, false],
-      do: count(query, [], opts)
+  def search?(field_options, default \\ false) do
+    server_search?(field_options) or Map.get(field_options, :searchable_options, default) == true
   end
 
   @doc """

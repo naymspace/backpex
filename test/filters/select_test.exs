@@ -130,10 +130,12 @@ defmodule Backpex.Filters.SelectTest do
                ["Select a status"]
     end
 
-    test "has a search input from eight options" do
-      for {count, expected} <- [{7, false}, {8, true}] do
-        options = Enum.map(1..count, &{"Option #{&1}", &1})
-        document = render_form(prompt: "Select", options: options)
+    test "has a search input only when the filter asks for one, whatever the number of options" do
+      options = Enum.map(1..30, &{"Option #{&1}", &1})
+
+      for {searchable, expected} <- [{nil, false}, {false, false}, {true, true}] do
+        assigns = if searchable == nil, do: [], else: [searchable: searchable]
+        document = render_form([prompt: "Select", options: options] ++ assigns)
 
         assert document |> LazyHTML.query("input[data-part=search]") |> Enum.any?() == expected
       end

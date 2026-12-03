@@ -23,9 +23,8 @@ defmodule Backpex.Filters.MultiSelect do
 
   The control shows how many values are selected, e.g. "3 selected", and the popup marks them.
 
-  The filter renders the combobox with a search input from eight options. Implement
-  `c:Backpex.Filters.Select.searchable/0` to change that: `true` for a search input in any case, `false` for none, or
-  the number of options from which the popup has one.
+  The filter renders a select without a search input. Implement `c:Backpex.Filters.Select.searchable/0` to return
+  `true` for a combobox with a search input, e.g. for options that grow with the data.
 
   > #### `use Backpex.Filters.MultiSelect` {: .info}
   >
@@ -79,7 +78,7 @@ defmodule Backpex.Filters.MultiSelect do
 
       # The filter has the behaviour of the select filter, which declares the callback.
       @impl Backpex.Filters.Select
-      def searchable, do: Backpex.HTML.Combobox.default_search_threshold()
+      def searchable, do: false
 
       defoverridable type: 1, changeset: 3, query: 4, render: 1, render_form: 1, searchable: 0
     end
@@ -104,9 +103,9 @@ defmodule Backpex.Filters.MultiSelect do
   attr :errors, :list, default: []
   attr :label, :string, default: nil, doc: "the label of the filter, the accessible name of the combobox"
 
-  attr :searchable, :any,
-    default: nil,
-    doc: "whether the popup has a search input: `true`, `false`, or the number of options from which it has one"
+  attr :searchable, :boolean,
+    default: false,
+    doc: "whether the filter renders a combobox with a search input instead of a select"
 
   attr :live_resource, :atom, default: nil
 
@@ -122,7 +121,7 @@ defmodule Backpex.Filters.MultiSelect do
       size="sm"
       class="mt-2"
       placeholder={to_string(@prompt)}
-      search={@searchable}
+      search={@searchable == true}
       errors={@errors}
       live_resource={@live_resource}
       aria-label={@label || to_string(@prompt)}

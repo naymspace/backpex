@@ -130,7 +130,7 @@ defmodule Backpex.Fields.FormInputOptionsTest do
     for {module, name, required_options, extra_assigns, default} <- [
           {Fields.BelongsTo, :category, [display_field: :name], @belongs_to_assigns, false},
           {Fields.Select, :value, [options: [A: "a"]], [], false},
-          {Fields.MultiSelect, :value, [options: [A: "a"]], @multi_select_assigns, false}
+          {Fields.MultiSelect, :value, [options: [A: "a"]], @multi_select_assigns, true}
         ] do
       @module module
       @name name

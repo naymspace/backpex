@@ -179,8 +179,6 @@ defmodule Backpex.Filters.MultiSelectTest do
       assert search_inputs.(nil) == []
       assert search_inputs.(false) == []
       assert search_inputs.(true) == ["filters_status-search"]
-      assert search_inputs.(3) == ["filters_status-search"]
-      assert search_inputs.(4) == []
     end
 
     test "submits an empty value without a selection, so the filter can be cleared" do

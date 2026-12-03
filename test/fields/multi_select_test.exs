@@ -79,18 +79,16 @@ defmodule Backpex.Fields.MultiSelectTest do
       assert option_labels(document) == ["Alex", "Bob", "Carol"]
     end
 
-    test "has a search input from eight options, or as searchable_options says" do
+    test "has a search input unless searchable_options is false, whatever the number of options" do
       search? = fn options, field_options ->
         options |> mount([], %{}, field_options) |> render() |> LazyHTML.query("#change_users-search") |> Enum.any?()
       end
 
-      many = Enum.map(1..8, &{"User #{&1}", "user-#{&1}"})
+      many = Enum.map(1..30, &{"User #{&1}", "user-#{&1}"})
 
-      refute search?.(@options, %{})
-      assert search?.(many, %{})
+      assert search?.(@options, %{})
       assert search?.(@options, %{searchable_options: true})
       refute search?.(many, %{searchable_options: false})
-      assert search?.(@options, %{searchable_options: 3})
     end
 
     test "renders the options of each group in the group" do

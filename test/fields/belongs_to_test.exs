@@ -39,7 +39,7 @@ defmodule Backpex.Fields.BelongsToTest do
   describe "render_form/1 with server search" do
     test "searches the options on the server and shows the current value that is on no loaded page" do
       document =
-        render_form([server_search: true, query_limit: 2], value: 3, selected_option: {"Carl", 3}, options_count: 8)
+        render_form([server_search: true, query_limit: 2], value: 3, selected_option: {"Carl", 3})
 
       root = LazyHTML.query(document, "#change_category_id")
 
@@ -52,20 +52,11 @@ defmodule Backpex.Fields.BelongsToTest do
     end
 
     # The combobox only knows the loaded page, so the threshold counts the options of the options query.
-    test "has a search input from eight options of the options query, or as searchable_options says" do
-      search? = fn options, options_count ->
-        options
-        |> Keyword.put(:server_search, true)
-        |> render_form(value: 1, options_count: options_count)
-        |> LazyHTML.query("#change_category_id-search")
-        |> Enum.any?()
-      end
+    test "always has a search input, whatever the number of options" do
+      document = render_form([server_search: true], value: 1, options: [{"Carl", 3}])
 
-      refute search?.([], 7)
-      assert search?.([], 8)
-      assert search?.([searchable_options: true], 2)
-      refute search?.([searchable_options: false], 50)
-      assert search?.([searchable_options: 3], 3)
+      assert document |> LazyHTML.query("#change_category_id-search") |> Enum.any?()
+      assert document |> LazyHTML.query("#change_category_id[data-mode=combobox]") |> Enum.any?()
     end
 
     # The options query leaves the value out, so the label comes from the related item loaded with the item.
@@ -141,6 +132,14 @@ defmodule Backpex.Fields.BelongsToTest do
       end
 
       assert field_options(server_search: true, query_limit: 5).query_limit == 5
+    end
+
+    test "refuses searchable_options: false with server search, which searches through the search input" do
+      assert_raise RuntimeError, ~r/`searchable_options: false` contradicts `server_search: true`/, fn ->
+        field_options(server_search: true, searchable_options: false)
+      end
+
+      assert field_options(server_search: false, searchable_options: false).searchable_options == false
     end
   end
 

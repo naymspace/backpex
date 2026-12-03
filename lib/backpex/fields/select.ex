@@ -12,11 +12,12 @@ defmodule Backpex.Fields.Select do
     ],
     searchable_options: [
       doc: """
-      Whether the popup has a search input that filters the options: `true`, `false`, or the number of options from
-      which it has one. Defaults to 8, so a short list has no search input.
+      Whether the field renders `Backpex.HTML.Combobox.combobox/1`, whose popup has a search input that filters the
+      options, instead of `Backpex.HTML.Combobox.select/1`. It depends on the options this field can have, not on how
+      many there are at the moment, so set it to `true` for options that grow with the data. Defaults to `false`.
       """,
-      type: {:or, [:boolean, :non_neg_integer]},
-      default: 8
+      type: :boolean,
+      default: false
     ],
     debounce: [
       doc: "Timeout value (in milliseconds), \"blur\" or function that receives the assigns.",
@@ -32,7 +33,7 @@ defmodule Backpex.Fields.Select do
   A field for handling a select value.
 
   The form and the index form render a `Backpex.HTML.Combobox.select/1`, or a `Backpex.HTML.Combobox.combobox/1` with
-  a search input from the number of options in `searchable_options`. The `prompt` is shown while no option is
+  a search input with `searchable_options: true`. The `prompt` is shown while no option is
   selected, and a field with a `prompt` has a button that clears the selection. Without a `prompt` the select has no
   empty state, like a native select: it selects its first option while the item has no value.
 
@@ -98,7 +99,7 @@ defmodule Backpex.Fields.Select do
           options={@options}
           placeholder={@prompt}
           clearable={@prompt != nil}
-          search={@field_options[:searchable_options]}
+          search={@field_options[:searchable_options] == true}
           readonly={@readonly}
           translate_error_fun={Backpex.Field.translate_error_fun(@field_options, assigns)}
           help_text={Backpex.Field.help_text(@field_options, assigns)}
@@ -132,7 +133,7 @@ defmodule Backpex.Fields.Select do
           options={@options}
           placeholder={@prompt}
           clearable={@prompt != nil}
-          search={@field_options[:searchable_options]}
+          search={@field_options[:searchable_options] == true}
           size="sm"
           class="min-w-max"
           input_class={[

@@ -32,12 +32,12 @@ defmodule Backpex.Fields.BelongsTo do
     ],
     searchable_options: [
       doc: """
-      Whether the popup has a search input: `true`, `false`, or the number of options from which it has one. With
-      `server_search`, the number counts the options of the options query, not the loaded page. Defaults to 8, so a
-      short list has no search input.
+      Whether the field renders `Backpex.HTML.Combobox.combobox/1`, whose popup has a search input, instead of
+      `Backpex.HTML.Combobox.select/1`. Set it to `true` for a relation whose records grow with the data. With
+      `server_search` the field always has a search input, so `false` raises a configuration error. Defaults to
+      `true` with `server_search`, else `false`.
       """,
-      type: {:or, [:boolean, :non_neg_integer]},
-      default: 8
+      type: :boolean
     ],
     server_search: [
       doc: """
@@ -74,7 +74,7 @@ defmodule Backpex.Fields.BelongsTo do
   A field for handling a `belongs_to` relation.
 
   The form and the index form render a `Backpex.HTML.Combobox.select/1` with all options of the `options_query`, or a
-  `Backpex.HTML.Combobox.combobox/1` with a search input from the number of options in `searchable_options`. The
+  `Backpex.HTML.Combobox.combobox/1` with a search input with `searchable_options: true` or `server_search: true`. The
   `prompt` is shown while no option is selected, and a field with a `prompt` has a button that clears the selection.
   Without a `prompt` the select has no empty state, like a native select: it selects its first option while the item
   has no value.
@@ -256,8 +256,7 @@ defmodule Backpex.Fields.BelongsTo do
 
         page = %{
           option_records: records,
-          options: Enum.map(records, &OptionsQuery.to_option(&1, opts)),
-          options_count: OptionsQuery.count_for_search(query, field_options, opts)
+          options: Enum.map(records, &OptionsQuery.to_option(&1, opts))
         }
 
         values = values |> Enum.reject(&is_nil/1) |> Enum.uniq()
@@ -554,7 +553,6 @@ defmodule Backpex.Fields.BelongsTo do
         |> assign_new(:search_input, fn -> "" end)
         |> assign_options()
         |> assign_default_option()
-        |> assign(:options_count, OptionsQuery.count_for_search(query, socket.assigns.field_options, opts(socket)))
       end
 
     assign_selected_option(socket, value)
@@ -579,7 +577,6 @@ defmodule Backpex.Fields.BelongsTo do
       |> assign_new(:offset, fn -> 0 end)
       |> assign(:selected_option, page.selected_option)
       |> assign(:default_option, List.first(page.options))
-      |> assign(:options_count, page.options_count)
 
     if socket.assigns.search_input == "" and socket.assigns.offset == 0,
       do: assign(socket, Map.take(page, [:option_records, :options, :show_more])),
@@ -600,12 +597,9 @@ defmodule Backpex.Fields.BelongsTo do
       option_records: records,
       options: options,
       show_more: show_more,
-      selected_option: selected_option,
-      options_count: OptionsQuery.count_for_search(query, field_options, opts)
+      selected_option: selected_option
     }
   end
-
-  defp opts(socket), do: options_opts(socket.assigns)
 
   defp assign_options(socket), do: OptionsQuery.assign_page(socket, &options_opts/1)
 
@@ -680,7 +674,7 @@ defmodule Backpex.Fields.BelongsTo do
     |> assign(:selected_options, Enum.reject([assigns.selected_option, assigns.default_option], &is_nil/1))
     |> assign(:on_search, "search")
     |> assign(:search_target, assigns.myself)
-    |> assign(:search, OptionsQuery.search(assigns.field_options, assigns[:options_count]))
+    |> assign(:search, OptionsQuery.search?(assigns.field_options))
   end
 
   defp assign_local_select(assigns, options) do
@@ -691,7 +685,7 @@ defmodule Backpex.Fields.BelongsTo do
     |> assign(:show_more, false)
     |> assign(:on_search, nil)
     |> assign(:search_target, nil)
-    |> assign(:search, OptionsQuery.search(assigns.field_options, nil))
+    |> assign(:search, OptionsQuery.search?(assigns.field_options))
   end
 
   defp assign_link(assigns) do

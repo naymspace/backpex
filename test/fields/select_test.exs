@@ -163,15 +163,13 @@ defmodule Backpex.Fields.SelectTest do
       assert [A: "a", B: "b"] |> render_form("b") |> anchor_value() == ["b"]
     end
 
-    test "has a search input from eight options, or as searchable_options says" do
-      many = Enum.map(1..8, &{"Option #{&1}", &1})
+    test "has a search input as searchable_options says, whatever the number of options" do
+      many = Enum.map(1..30, &{"Option #{&1}", &1})
 
       refute [A: "a"] |> render_form("a") |> search_input?()
-      assert many |> render_form(1) |> search_input?()
+      refute many |> render_form(1) |> search_input?()
       refute many |> render_form(1, searchable_options: false) |> search_input?()
       assert [A: "a"] |> render_form("a", searchable_options: true) |> search_input?()
-      assert [A: "a", B: "b"] |> render_form("a", searchable_options: 2) |> search_input?()
-      refute [A: "a", B: "b"] |> render_form("a", searchable_options: 3) |> search_input?()
     end
 
     test "a readonly field shows the value without a popup" do
@@ -199,9 +197,9 @@ defmodule Backpex.Fields.SelectTest do
       assert "not-hover:input-ghost" in String.split(class)
     end
 
-    test "has a search input from eight options, or as searchable_options says" do
+    test "has a search input as searchable_options says" do
       refute [A: "a"] |> render_index_form("a") |> search_input?()
-      assert 1..8 |> Enum.map(&{"Option #{&1}", &1}) |> render_index_form(1) |> search_input?()
+      refute 1..30 |> Enum.map(&{"Option #{&1}", &1}) |> render_index_form(1) |> search_input?()
       assert [A: "a"] |> render_index_form("a", searchable_options: true) |> search_input?()
     end
 
