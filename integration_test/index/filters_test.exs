@@ -352,9 +352,10 @@ defmodule Backpex.Integration.Index.FiltersTest do
     end
   end
 
-  # LiveView sends an `_unused_<name>` param next to the param of every input the admin has not used yet. PhoenixTest
-  # and `form/3` leave them out, so these events carry them like the browser sends them.
-  describe "the params LiveView sends for unused inputs" do
+  # LiveView sends an `_unused_<name>` param next to the param of every input the admin has not used yet, and
+  # `inputs_for` a `_persistent_id` with the map of a range filter. PhoenixTest and `form/3` leave the first out, so
+  # these events carry both like the browser sends them.
+  describe "the params LiveView adds to the filter form" do
     test "are neither patched into the URL nor persisted by a filter change", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/admin/posts?#{%{"filters" => %{"published" => ["published"]}}}")
 
@@ -364,7 +365,7 @@ defmodule Backpex.Integration.Index.FiltersTest do
           "_unused_category_id" => "",
           "published" => ["published"],
           "_unused_published" => [""],
-          "likes" => %{"start" => "100", "end" => "", "_unused_end" => ""}
+          "likes" => %{"_persistent_id" => "0", "start" => "100", "end" => "", "_unused_end" => ""}
         }
       })
 
@@ -382,7 +383,7 @@ defmodule Backpex.Integration.Index.FiltersTest do
       filters = %{
         "published" => ["published"],
         "_unused_published" => [""],
-        "likes" => Map.put(likes, "_unused_end", "")
+        "likes" => Map.merge(likes, %{"_persistent_id" => "0", "_unused_end" => ""})
       }
 
       changes = [
