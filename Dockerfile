@@ -11,7 +11,7 @@ ARG UBUNTU_VERSION=resolute-20261105.1
 # renovate: datasource=node-version depName=node versioning=node
 ARG NODE_VERSION=26.14.0
 # renovate: datasource=github-tags depName=bun packageName=oven-sh/bun versioning=semver extractVersion=^bun-v(?<version>\S+)
-ARG BUN_VERSION=1.4.4
+ARG BUN_VERSION=1.4.5
 
 ARG BUILDER_IMAGE="hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-ubuntu-${UBUNTU_VERSION}"
 ARG RUNTIME_IMAGE="ubuntu:${UBUNTU_VERSION}"
