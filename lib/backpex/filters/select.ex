@@ -1,6 +1,7 @@
 defmodule Backpex.Filters.Select do
   @moduledoc """
-  The select filter renders a select box for the implemented `options/1` and `prompt/0` callbacks. The `prompt/0` callback defines the key for the `nil` value added as first option.
+  The select filter renders a `Backpex.HTML.Combobox.select/1`, or a `Backpex.HTML.Combobox.combobox/1` with a search
+  input, for the implemented `options/1` and `prompt/0` callbacks. The `prompt/0` callback defines the text that is shown while no option is selected.
 
   See the following example for an implementation of an event status filter.
 
@@ -25,12 +26,17 @@ defmodule Backpex.Filters.Select do
         end
       end
 
+  The filter renders a select without a search input. Implement `c:Backpex.Filters.Select.searchable/0` to return
+  `true` for a combobox with a search input, e.g. for options that grow with the data.
+
   > #### `use Backpex.Filters.Select` {: .info}
   >
   > When you `use Backpex.Filters.Select`, the `Backpex.Filters.Select` module will set `@behavior Backpex.Filters.Select`.
   > In addition it will add a `render` and `render_form` function in order to display the corresponding filter.
   """
   use BackpexWeb, :filter
+
+  alias Backpex.HTML.Combobox
 
   @doc """
   The select's default option.
@@ -41,6 +47,13 @@ defmodule Backpex.Filters.Select do
   The list of options for the select filter.
   """
   @callback options(assigns :: map()) :: [{String.t() | atom(), String.t() | atom()}]
+
+  @doc """
+  Whether the filter renders `Backpex.HTML.Combobox.combobox/1`, whose popup has a search input that filters the
+  options, instead of `Backpex.HTML.Combobox.select/1`. It depends on the options the filter can have, not on how many
+  there are at the moment. Defaults to `false`.
+  """
+  @callback searchable :: boolean()
 
   defmacro __using__(_opts) do
     quote do
@@ -74,11 +87,15 @@ defmodule Backpex.Filters.Select do
           assigns
           |> assign(:options, options(assigns))
           |> assign(:prompt, prompt())
+          |> assign(:searchable, searchable())
 
         SelectFilter.render_form(assigns)
       end
 
-      defoverridable type: 1, changeset: 3, query: 4, render: 1, render_form: 1
+      @impl Backpex.Filters.Select
+      def searchable, do: false
+
+      defoverridable type: 1, changeset: 3, query: 4, render: 1, render_form: 1, searchable: 0
     end
   end
 
@@ -99,25 +116,29 @@ defmodule Backpex.Filters.Select do
   attr :options, :list, required: true
   attr :prompt, :string, required: true
   attr :errors, :list, default: []
+  attr :label, :string, default: nil, doc: "the label of the filter, the accessible name of the combobox"
+
+  attr :searchable, :boolean,
+    default: false,
+    doc: "whether the filter renders a combobox with a search input instead of a select"
+
+  attr :live_resource, :atom, default: nil
 
   def render_form(assigns) do
     ~H"""
-    <select
+    <Combobox.field_select
       id={@form[@field].id}
       name={@form[@field].name}
-      class={[
-        "select select-sm",
-        @errors != [] && "select-error bg-error/10"
-      ]}
-      aria-label={@prompt}
-    >
-      <button>
-        <selectedcontent></selectedcontent>
-      </button>
-      <option value="">{@prompt}</option>
-      {Phoenix.HTML.Form.options_for_select(@options, selected(@value))}
-    </select>
-    <.error :for={msg <- @errors} class="mt-1">{msg}</.error>
+      value={@value}
+      options={@options}
+      size="sm"
+      placeholder={to_string(@prompt)}
+      clearable
+      search={@searchable == true}
+      errors={@errors}
+      live_resource={@live_resource}
+      aria-label={@label || to_string(@prompt)}
+    />
     """
   end
 
