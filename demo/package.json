@@ -26,7 +26,7 @@
     "playwright": "1.65.1",
     "postcss": "8.5.34",
     "standard": "17.1.2",
-    "stylelint": "18.0.0",
+    "stylelint": "18.1.0",
     "stylelint-config-standard": "41.0.0",
     "topbar": "3.0.1"
   },
