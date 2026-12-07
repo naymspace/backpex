@@ -152,6 +152,7 @@ var dropdown_default = {
     document.removeEventListener("keydown", this.handleDocumentKeydown);
   },
   handleRootMousedown(event) {
+    if (event.target.parentElement?.hasAttribute("data-no-dropdown-toggle")) return;
     this.mousedownInside = true;
     const menu = this.menuEl();
     if (!menu || menu.contains(event.target)) return;

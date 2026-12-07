@@ -10,6 +10,7 @@ class FakeElement {
     this.attributes = new Map()
     this.children = children
     this.listeners = {}
+    for (const child of children) child.parentElement = this
     this.classList = {
       add: (name) => classes.add(name),
       remove: (name) => classes.delete(name),
@@ -232,5 +233,24 @@ describe('BackpexDropdown', () => {
     option.focus()
 
     expect(() => patch(hook, [trigger, new FakeElement('dd-menu')])).not.toThrow()
+  })
+
+  test('does not open when the icon of a multi_select or has_many badge X is clicked', () => {
+    const { root, trigger } = editableDropdown()
+    // The badge X: an icon inside an element that carries data-no-dropdown-toggle, inside the trigger.
+    const icon = new FakeElement('icon')
+    const x = new FakeElement('x', [icon])
+    x.setAttribute('data-no-dropdown-toggle', '')
+    trigger.children = [x]
+    x.parentElement = trigger
+    mountHook(root)
+
+    // The icon is where a click on the X lands; the hook checks its parent, the X element.
+    root.dispatch('mousedown', event(icon))
+    expect(isOpen(root)).toBe(false)
+
+    // A mousedown elsewhere in the dropdown still toggles it.
+    root.dispatch('mousedown', event(trigger))
+    expect(isOpen(root)).toBe(true)
   })
 })

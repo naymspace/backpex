@@ -335,12 +335,13 @@ defmodule Backpex.Fields.HasMany do
 
   defp badge(assigns) do
     ~H"""
-    <div class="badge badge-sm badge-soft badge-primary pointer-events-auto pr-0">
+    <div class="badge badge-sm badge-soft badge-primary pointer-events-auto pr-2">
       <span>{@label}</span>
       <label
-        class="flex cursor-pointer items-center pr-2"
+        class="flex cursor-pointer items-center"
         for={"has-many-#{@name}-checkbox-value-#{@value}"}
         aria-hidden="true"
+        data-no-dropdown-toggle
       >
         <Backpex.HTML.CoreComponents.icon name="hero-x-mark" class="size-4 scale-105 hover:scale-110" />
       </label>

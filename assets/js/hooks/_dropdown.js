@@ -131,6 +131,8 @@ export default {
     document.removeEventListener('keydown', this.handleDocumentKeydown)
   },
   handleRootMousedown (event) {
+    // do not show the dropdown if the X was clicked on the badge of a multi_select or has_many
+    if (event.target.parentElement?.hasAttribute('data-no-dropdown-toggle')) return
     // mousedown reached `this.el`, so it's inside the dropdown. Set the flag
     // up front: when this mousedown is the one that *opens* the dropdown, the
     // document-level listener isn't attached yet and won't catch it.
