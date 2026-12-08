@@ -255,6 +255,9 @@ defmodule Backpex.Field do
   @doc """
   Defines the search condition. Defaults to an ilike condition with text comparison. The function has to return a query wrapped into a `Ecto.Query.dynamic/2` which is then passed into a `Ecto.Query.where/3`.
 
+  `search_string` is a ready `LIKE` pattern: the search of the admin, with `\\`, `%` and `_` escaped by a backslash
+  and wrapped in `%`. Pass it to `like` or `ilike` as it is, so these characters match literally.
+
   ## Example
 
   Imagine the underlying database type of the field is an integer. Before text comparison in an ilike condition you have to cast the integer to text.
