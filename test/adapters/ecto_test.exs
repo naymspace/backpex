@@ -136,6 +136,20 @@ defmodule Backpex.Adapters.EctoTest do
       assert expr_str =~ "fragment"
       assert expr_str =~ "UPPER("
     end
+
+    test "escapes LIKE wildcards and backslashes of the search for fields and select expressions" do
+      base_query = from(TestUser, as: ^EctoAdapter.name_by_schema(TestUser))
+
+      searchable_fields = [
+        {:title, %{module: Backpex.Fields.Text, queryable: TestUser}},
+        {:name_display, %{module: Backpex.Fields.Text, select: dynamic([testuser: u], u.name)}}
+      ]
+
+      query = EctoAdapter.apply_search(base_query, TestUser, nil, {"50%_a\\", searchable_fields})
+
+      assert [%{params: params}] = query.wheres
+      assert Enum.map(params, &elem(&1, 0)) == ["%50\\%\\_a\\\\%", "%50\\%\\_a\\\\%"]
+    end
   end
 
   describe "apply_search/4 (with full text search configured)" do

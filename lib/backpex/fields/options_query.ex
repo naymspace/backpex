@@ -221,7 +221,7 @@ defmodule Backpex.Fields.OptionsQuery do
     if String.trim(search) == "" do
       query
     else
-      search = "%#{search}%"
+      search = Backpex.Adapters.Ecto.search_pattern(search)
 
       case search_by do
         %Ecto.Query.DynamicExpr{} = expression -> where(query, ^dynamic(ilike(^expression, ^search)))

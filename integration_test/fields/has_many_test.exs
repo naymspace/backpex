@@ -105,6 +105,21 @@ defmodule Backpex.Integration.Fields.HasManyTest do
       assert option_labels(socket) == ~w[elixir]
       assert socket.assigns.selected == [{"rust", tags["rust"].id}]
     end
+
+    test "match LIKE wildcards and backslashes of the search literally" do
+      for name <- ["c_sharp", "cxsharp", "100%", "1000", "back\\slash", "backslash"], do: insert(:tag, name: name)
+
+      socket = update_field(%Socket{}, form(%Post{tags: []}, ""))
+
+      search = fn query ->
+        {:noreply, socket} = HasMany.handle_event("search", %{"query" => query, "id" => "change_tags"}, socket)
+        option_labels(socket)
+      end
+
+      assert search.("c_s") == ["c_sharp"]
+      assert search.("100%") == ["100%"]
+      assert search.("back\\") == ["back\\slash"]
+    end
   end
 
   # `Backpex.Test.ProductShortLinksLive` has a HasMany field of `Backpex.Test.ShortLink`, whose key is `short_key`.

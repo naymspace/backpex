@@ -95,6 +95,23 @@ defmodule Backpex.Test.AdapterConformance do
         end
       end
 
+      describe "#{inspect(@live_resource)} adapter list/4 with a search for LIKE wildcards" do
+        setup do
+          for value <- ["50%", "500", "BK8_24", "BK8x24", "C:\\temp", "C:temp"], do: insert_item(%{@field => value})
+          :ok
+        end
+
+        test "match % and _ literally" do
+          assert list_values(@live_resource, @field, search: "50%") == ["50%"]
+          assert list_values(@live_resource, @field, search: "8_2") == ["BK8_24"]
+        end
+
+        test "match a backslash literally, also at the end of the search" do
+          assert list_values(@live_resource, @field, search: ":\\t") == ["C:\\temp"]
+          assert list_values(@live_resource, @field, search: "C:\\") == ["C:\\temp"]
+        end
+      end
+
       describe "#{inspect(@live_resource)} adapter change/6, insert/2 and update/2" do
         test "insert a valid change" do
           changeset = change(@live_resource, new_item(), Map.put(@attrs, to_string(@field), "Inserted"), :insert)
