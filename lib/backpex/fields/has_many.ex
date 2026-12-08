@@ -566,7 +566,7 @@ defmodule Backpex.Fields.HasMany do
     if String.trim(search_input) == "" do
       query
     else
-      search_input = "%#{search_input}%"
+      search_input = Backpex.Adapters.Ecto.search_pattern(search_input)
       select = Map.get(field_options, :select)
 
       if select do

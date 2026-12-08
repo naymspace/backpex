@@ -61,6 +61,27 @@ defmodule Backpex.Integration.Fields.HasManyTest do
     end
   end
 
+  describe "the search of the options" do
+    setup do
+      for name <- ["c_sharp", "cxsharp", "100%", "1000", "back\\slash", "backslash"], do: insert(:tag, name: name)
+      :ok
+    end
+
+    test "matches LIKE wildcards and backslashes literally", %{conn: conn} do
+      conn
+      |> visit(~p"/admin/posts/new")
+      |> search_tags("c_s")
+      |> assert_has("#has-many-tags label span", text: "c_sharp", exact: true)
+      |> refute_has("#has-many-tags label span", text: "cxsharp", exact: true)
+      |> search_tags("100%")
+      |> assert_has("#has-many-tags label span", text: "100%", exact: true)
+      |> refute_has("#has-many-tags label span", text: "1000", exact: true)
+      |> search_tags("back\\")
+      |> assert_has("#has-many-tags label span", text: "back\\slash", exact: true)
+      |> refute_has("#has-many-tags label span", text: "backslash", exact: true)
+    end
+  end
+
   # `Backpex.Test.ProductShortLinksLive` has a HasMany field of `Backpex.Test.ShortLink`, whose key is `short_key`.
   describe "a related schema whose key is not id" do
     setup do
@@ -198,4 +219,12 @@ defmodule Backpex.Integration.Fields.HasManyTest do
   end
 
   defp option_labels(socket), do: Enum.map(socket.assigns.options, fn {label, _id} -> label end)
+
+  defp search_tags(session, search) do
+    unwrap(session, fn view ->
+      view
+      |> LiveViewTest.element("#has-many-tags input[type=search]")
+      |> LiveViewTest.render_change(%{"tags_search" => search})
+    end)
+  end
 end
