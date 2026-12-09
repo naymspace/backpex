@@ -25,18 +25,39 @@ defmodule Backpex.Integration.Fields.InlineCRUDTest do
 
       conn
       |> visit(~p"/admin/users/#{user.id}/show")
-      |> assert_has("th", text: "Phone")
-      |> assert_has("td", text: "Ada")
-      |> assert_has("td", text: "0123")
+      |> assert_has("dd", text: "Phone")
+      |> assert_has("dd", text: "Ada")
+      |> assert_has("dd", text: "0123")
     end
 
-    test "shows no row for an item without an entry", %{conn: conn} do
+    test "shows no entry for an item without one", %{conn: conn} do
       user = insert(:user)
 
       conn
       |> visit(~p"/admin/users/#{user.id}/show")
-      |> assert_has("th", text: "Phone")
-      |> refute_has("td", text: "0123")
+      |> assert_has("dt", text: "Emergency contact")
+      |> refute_has("dd", text: "0123")
+    end
+  end
+
+  # `Backpex.Test.ProductLive` sets the `live_resource` of its InlineCRUD field `short_links` to
+  # `Backpex.Test.ShortLinkLive`, which may not show the short link `private`.
+  describe "an entry of a field with a live resource" do
+    test "links to its show page", %{conn: conn} do
+      product = insert(:product, short_links: [build(:short_link, short_key: "docs")])
+
+      conn
+      |> visit(~p"/admin/products/#{product.id}/show")
+      |> assert_has("a[href='/admin/short-links/docs/show'][aria-label='Show']")
+    end
+
+    test "has no link if the admin may not show it", %{conn: conn} do
+      product = insert(:product, short_links: [build(:short_link, short_key: "private")])
+
+      conn
+      |> visit(~p"/admin/products/#{product.id}/show")
+      |> assert_has("dd", text: "private")
+      |> refute_has("a[href='/admin/short-links/private/show']")
     end
   end
 

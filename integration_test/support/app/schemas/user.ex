@@ -27,6 +27,13 @@ defmodule Backpex.Test.User do
       field :url, :string
     end
 
+    embeds_many :web_links, WebLink, on_replace: :delete do
+      field :label, :string
+      field :url, :string
+      field :notes, :string
+      field :platform, :string
+    end
+
     embeds_one :emergency_contact, EmergencyContact do
       field :name, :string
       field :phone, :string
@@ -47,6 +54,11 @@ defmodule Backpex.Test.User do
       sort_param: :social_links_order,
       drop_param: :social_links_delete
     )
+    |> cast_embed(:web_links,
+      with: &web_links_changeset/2,
+      sort_param: :web_links_order,
+      drop_param: :web_links_delete
+    )
     |> cast_embed(:emergency_contact, with: &emergency_contact_changeset/2)
     |> validate_required(@required_fields)
   end
@@ -55,6 +67,10 @@ defmodule Backpex.Test.User do
     social_link
     |> cast(attrs, [:label, :url])
     |> validate_required([:label, :url])
+  end
+
+  def web_links_changeset(web_link, attrs) do
+    cast(web_link, attrs, [:label, :url, :notes, :platform])
   end
 
   def emergency_contact_changeset(emergency_contact, attrs) do

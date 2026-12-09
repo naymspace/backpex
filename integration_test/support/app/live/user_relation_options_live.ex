@@ -4,7 +4,8 @@ defmodule Backpex.Test.UserRelationOptionsLive do
   `display_field_form` of `Backpex.Fields.HasMany`, and `sort_by` and an `options_query` that only offers German
   addresses of `Backpex.Fields.HasManyThrough`.
 
-  The `url` child field of `Backpex.Fields.InlineCRUD` is readonly.
+  Of `Backpex.Fields.InlineCRUD`, the `url` child field of `social_links` is readonly, `social_links` keeps the table
+  layout and `emergency_contact`, also shown on the index, the stacked layout at every width.
   """
   use Backpex.LiveResource,
     adapter_config: [
@@ -57,9 +58,21 @@ defmodule Backpex.Test.UserRelationOptionsLive do
         label: "Social links",
         type: :embed,
         only: [:new, :edit],
+        layout: :table,
         child_fields: [
           label: %{module: Backpex.Fields.Text, label: "Label"},
           url: %{module: Backpex.Fields.Text, label: "URL", readonly: true}
+        ]
+      },
+      emergency_contact: %{
+        module: Backpex.Fields.InlineCRUD,
+        label: "Emergency contact",
+        type: :embed,
+        only: [:index, :new, :edit],
+        layout: :stacked,
+        child_fields: [
+          name: %{module: Backpex.Fields.Text, label: "Name"},
+          phone: %{module: Backpex.Fields.Text, label: "Phone"}
         ]
       }
     ]
