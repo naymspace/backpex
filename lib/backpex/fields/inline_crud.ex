@@ -266,7 +266,7 @@ defmodule Backpex.Fields.InlineCRUD do
           <%!-- Space between the last entry and the add control, which the table layout gets from its cells. --%>
           <div class={[
             "flex w-full flex-col gap-3",
-            (@many and not @readonly and @entry_count > 0) && "pb-3",
+            if(@many and not @readonly and @entry_count > 0, do: "pb-3"),
             @layout_classes.entries
           ]}>
             <%!-- Only for sighted admins: each entry labels its child fields itself. --%>
