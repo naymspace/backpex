@@ -25,18 +25,18 @@ defmodule Backpex.Integration.Fields.InlineCRUDTest do
 
       conn
       |> visit(~p"/admin/users/#{user.id}/show")
-      |> assert_has("th", text: "Phone")
-      |> assert_has("td", text: "Ada")
-      |> assert_has("td", text: "0123")
+      |> assert_has("dd", text: "Phone")
+      |> assert_has("dd", text: "Ada")
+      |> assert_has("dd", text: "0123")
     end
 
-    test "shows no row for an item without an entry", %{conn: conn} do
+    test "shows no entry for an item without one", %{conn: conn} do
       user = insert(:user)
 
       conn
       |> visit(~p"/admin/users/#{user.id}/show")
-      |> assert_has("th", text: "Phone")
-      |> refute_has("td", text: "0123")
+      |> assert_has("dt", text: "Emergency contact")
+      |> refute_has("dd", text: "0123")
     end
   end
 

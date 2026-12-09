@@ -41,6 +41,17 @@ defmodule Backpex.E2E.A11yTest do
     end
   end
 
+  # The InlineCRUD fields of users stack their entries at this width.
+  @tag browser_context_opts: [viewport: %{width: 375, height: 812}]
+  test "/admin/users edit at the width of a phone", %{conn: conn} do
+    user = insert(:user, web_links: [%Backpex.Test.User.WebLink{label: "Blog", url: "https://example.com/"}])
+
+    conn
+    |> visit(~p"/admin/users/#{user.id}/edit")
+    |> assert_has("body .phx-connected")
+    |> assert_a11y()
+  end
+
   test "the delete confirmation modal", %{conn: conn} do
     address = insert(:address)
 
