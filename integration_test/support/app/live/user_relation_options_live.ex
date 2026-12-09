@@ -5,7 +5,7 @@ defmodule Backpex.Test.UserRelationOptionsLive do
   addresses of `Backpex.Fields.HasManyThrough`.
 
   Of `Backpex.Fields.InlineCRUD`, the `url` child field of `social_links` is readonly, `social_links` keeps the table
-  layout and `emergency_contact` the stacked layout at every width.
+  layout and `emergency_contact`, also shown on the index, the stacked layout at every width.
   """
   use Backpex.LiveResource,
     adapter_config: [
@@ -68,7 +68,7 @@ defmodule Backpex.Test.UserRelationOptionsLive do
         module: Backpex.Fields.InlineCRUD,
         label: "Emergency contact",
         type: :embed,
-        only: [:new, :edit],
+        only: [:index, :new, :edit],
         layout: :stacked,
         child_fields: [
           name: %{module: Backpex.Fields.Text, label: "Name"},

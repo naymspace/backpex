@@ -40,6 +40,27 @@ defmodule Backpex.Integration.Fields.InlineCRUDTest do
     end
   end
 
+  # `Backpex.Test.ProductLive` sets the `live_resource` of its InlineCRUD field `short_links` to
+  # `Backpex.Test.ShortLinkLive`, which may not show the short link `private`.
+  describe "an entry of a field with a live resource" do
+    test "links to its show page", %{conn: conn} do
+      product = insert(:product, short_links: [build(:short_link, short_key: "docs")])
+
+      conn
+      |> visit(~p"/admin/products/#{product.id}/show")
+      |> assert_has("a[href='/admin/short-links/docs/show'][aria-label='Show']")
+    end
+
+    test "has no link if the admin may not show it", %{conn: conn} do
+      product = insert(:product, short_links: [build(:short_link, short_key: "private")])
+
+      conn
+      |> visit(~p"/admin/products/#{product.id}/show")
+      |> assert_has("dd", text: "private")
+      |> refute_has("a[href='/admin/short-links/private/show']")
+    end
+  end
+
   defp save_emergency_contact(conn, user, params) do
     conn
     |> visit(~p"/admin/users/#{user.id}/edit")

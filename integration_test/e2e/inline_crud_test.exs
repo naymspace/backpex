@@ -1,6 +1,7 @@
 defmodule Backpex.E2E.InlineCRUDTest do
   use Backpex.E2ECase, async: true
 
+  alias Backpex.Test.User.EmergencyContact
   alias Backpex.Test.User.WebLink
 
   # For each input of an InlineCRUD field: its width as a share of the field's width, its top and bottom edge, and the
@@ -103,6 +104,27 @@ defmodule Backpex.E2E.InlineCRUDTest do
         """,
         [is_function: true],
         &assert_side_by_side/1
+      )
+    end
+
+    # `Backpex.Test.UserRelationOptionsLive` sets `layout: :stacked` for `emergency_contact`.
+    test "the index keeps the stacked layout that the field sets", %{conn: conn} do
+      insert(:user, emergency_contact: %EmergencyContact{name: "Ada", phone: "0123"})
+
+      conn
+      |> visit(~p"/admin/user-relation-options")
+      |> assert_has("body .phx-connected")
+      |> evaluate(
+        """
+        () => ['Name', 'Ada', 'Phone', '0123'].map(text => {
+          const box = [...document.querySelectorAll('tbody td *')]
+            .find(element => element.children.length === 0 && element.checkVisibility() && element.textContent.trim() === text)
+            .getBoundingClientRect()
+          return { width: box.width, top: box.top, bottom: box.bottom }
+        })
+        """,
+        [is_function: true],
+        &assert_stacked_texts/1
       )
     end
 
