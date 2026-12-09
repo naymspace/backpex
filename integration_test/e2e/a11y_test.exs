@@ -43,6 +43,22 @@ defmodule Backpex.E2E.A11yTest do
     end
   end
 
+  # At this width, the table of the HasManyThrough field of users scrolls sideways and their InlineCRUD fields stack
+  # their entries.
+  for view <- [:show, :edit] do
+    @tag browser_context_opts: [viewport: %{width: 375, height: 812}], view: view
+    test "/admin/users #{view} with an address and a web link at the width of a phone", %{conn: conn, view: view} do
+      address = %Backpex.Test.UsersAddresses{address: build(:address), type: :billing}
+      web_link = %Backpex.Test.User.WebLink{label: "Blog", url: "https://example.com/"}
+      user = insert(:user, users_addresses: [address], web_links: [web_link])
+
+      conn
+      |> visit("/admin/users/#{user.id}/#{view}")
+      |> assert_has("body .phx-connected")
+      |> assert_a11y()
+    end
+  end
+
   test "the delete confirmation modal", %{conn: conn} do
     address = insert(:address)
 

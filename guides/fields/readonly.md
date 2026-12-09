@@ -39,7 +39,7 @@ A few fields need tailored behavior beyond a single attribute:
 - `Backpex.Fields.Select` and `Backpex.Fields.BelongsTo` — the combobox shows the value, but has no popup and no clear button. It stays keyboard-focusable and announces itself as readonly (`aria-readonly`).
 - `Backpex.Fields.MultiSelect` and `Backpex.Fields.HasMany` — the combobox shows the selected badges without their remove control and has no popup. It stays keyboard-focusable and announces itself as readonly (`aria-readonly`).
 - `Backpex.Fields.Upload` — the drop target and "Upload a file" link are disabled, the cancel/remove buttons on pending and existing entries are hidden, and the existing-file list is still displayed so users can see what is attached. The server refuses uploads for a field that is readonly when the form opens, as it gets no upload config. On save, new and removed files of a readonly field are ignored, also when the field turned readonly while the form was open.
-- `Backpex.Fields.InlineCRUD` — nested row fields become readonly, and the per-row delete button and the add-row control are hidden entirely.
+- `Backpex.Fields.InlineCRUD` — the child fields of each entry become readonly, and the controls to delete and add entries are hidden entirely.
 - `Backpex.Fields.HasManyThrough` — the Actions column (edit/remove buttons) is hidden, the "new relational" button is disabled, and the pivot fields and the select inside the modal are rendered readonly.
 
 ## Appearance and accessibility

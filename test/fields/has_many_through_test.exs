@@ -251,6 +251,29 @@ defmodule Backpex.Fields.HasManyThroughTest do
     end
   end
 
+  # A table wider than the page scrolls sideways, and only an element that takes focus lets a keyboard scroll it.
+  describe "the scroll region of the table" do
+    test "takes focus in the form when the field is readonly, as the table has no buttons" do
+      changeset = changeset(%Parent{}, [%{child_id: 1, note: "valid"}])
+
+      wrapper = changeset |> render_form([], readonly: true) |> table_wrapper()
+
+      assert LazyHTML.attribute(wrapper, "tabindex") == ["0"]
+      assert LazyHTML.attribute(wrapper, "role") == ["region"]
+      assert LazyHTML.attribute(wrapper, "aria-labelledby") == ["has-many-through-label-children"]
+    end
+
+    test "leaves focus to the buttons of the table in the form when the field is editable" do
+      changeset = changeset(%Parent{}, [%{child_id: 1, note: "valid"}])
+
+      wrapper = changeset |> render_form() |> table_wrapper()
+
+      assert Enum.count(wrapper) == 1
+      assert LazyHTML.attribute(wrapper, "tabindex") == []
+      assert LazyHTML.attribute(wrapper, "role") == []
+    end
+  end
+
   describe "a child whose key differs from the key of the pivot" do
     setup do
       shelvings = [
@@ -348,7 +371,7 @@ defmodule Backpex.Fields.HasManyThroughTest do
 
   defp loaded_pivot(pivot), do: Ecto.put_meta(pivot, state: :loaded)
 
-  defp render_form(changeset, field_options \\ []) do
+  defp render_form(changeset, field_options \\ [], assigns \\ []) do
     field_options =
       Map.merge(
         %{
@@ -372,9 +395,13 @@ defmodule Backpex.Fields.HasManyThroughTest do
       live_resource: ParentLive,
       live_action: :edit,
       hide_label: false,
-      readonly: false,
+      readonly: Keyword.get(assigns, :readonly, false),
       type: :form
     )
+  end
+
+  defp table_wrapper(html) do
+    html |> LazyHTML.from_fragment() |> LazyHTML.query("div:has(> table)")
   end
 
   # Returns the hidden inputs as they are written in the HTML.

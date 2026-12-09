@@ -110,14 +110,31 @@ defmodule Backpex.Test.UserLive do
           }
         ]
       },
+      # Also on the index, where the entries keep the table layout.
       social_links: %{
         module: Backpex.Fields.InlineCRUD,
         label: "Social links",
         type: :embed,
-        except: [:index],
         child_fields: [
           label: %{module: Backpex.Fields.Text, label: "Label"},
           url: %{module: Backpex.Fields.Text, label: "URL"}
+        ]
+      },
+      # Four child fields of different types, so the field needs more room for the table layout than `social_links`.
+      web_links: %{
+        module: Backpex.Fields.InlineCRUD,
+        label: "Web links",
+        type: :embed,
+        except: [:index],
+        child_fields: [
+          label: %{module: Backpex.Fields.Text, label: "Label"},
+          url: %{module: Backpex.Fields.Text, label: "URL"},
+          notes: %{module: Backpex.Fields.Textarea, label: "Notes"},
+          platform: %{
+            module: Backpex.Fields.Select,
+            label: "Platform",
+            options: [Website: "website", GitHub: "github", Mastodon: "mastodon"]
+          }
         ]
       },
       emergency_contact: %{

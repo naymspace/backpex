@@ -231,7 +231,13 @@ defmodule Backpex.Fields.HasManyThrough do
       |> assign_fallback_child_fields()
 
     ~H"""
-    <div class="ring-base-content/10 rounded-box overflow-x-auto ring-1">
+    <%!-- Focusable, so a keyboard can scroll the table sideways when it is wider than the page --%>
+    <div
+      role="region"
+      tabindex="0"
+      aria-label={@field_options[:label]}
+      class="ring-base-content/10 rounded-box overflow-x-auto ring-1"
+    >
       <table class="table">
         <thead class="bg-base-200/50 text-base-content uppercase">
           <tr>
@@ -331,7 +337,14 @@ defmodule Backpex.Fields.HasManyThrough do
           <Layout.input_label id={"has-many-through-label-#{@name}"} as="span" text={@field_options[:label]} />
         </:label>
 
-        <div :if={@listables != []} class="ring-base-content/10 rounded-box mb-4 overflow-x-auto ring-1">
+        <%!-- A readonly table has no buttons to focus, so the wrapper takes focus to let a keyboard scroll it --%>
+        <div
+          :if={@listables != []}
+          role={@readonly && "region"}
+          tabindex={@readonly && "0"}
+          aria-labelledby={@readonly && "has-many-through-label-#{@name}"}
+          class="ring-base-content/10 rounded-box mb-4 overflow-x-auto ring-1"
+        >
           <table class="table" aria-labelledby={"has-many-through-label-#{@name}"}>
             <thead class="bg-base-200/50 text-base-content uppercase">
               <tr>
