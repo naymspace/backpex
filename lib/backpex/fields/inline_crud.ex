@@ -263,7 +263,12 @@ defmodule Backpex.Fields.InlineCRUD do
 
         <%!-- The container query switches between the stacked layout (the classes here) and the table layout. --%>
         <div class={[@container && "@container"]}>
-          <div class={["flex w-full flex-col gap-3", @layout_classes.entries]}>
+          <%!-- Space between the last entry and the add control, which the table layout gets from its cells. --%>
+          <div class={[
+            "flex w-full flex-col gap-3",
+            (@many and not @readonly and @entry_count > 0) && "pb-3",
+            @layout_classes.entries
+          ]}>
             <%!-- Only for sighted admins: each entry labels its child fields itself. --%>
             <div :if={@entry_count > 0} aria-hidden="true" class={["hidden", @layout_classes.header]}>
               <div
@@ -492,7 +497,7 @@ defmodule Backpex.Fields.InlineCRUD do
 
   defp layout_classes(:table) do
     %{
-      entries: "min-[0px]:[display:table]",
+      entries: "min-[0px]:[display:table] min-[0px]:pb-0",
       header: "min-[0px]:table-row",
       entry: "min-[0px]:table-row min-[0px]:p-0 min-[0px]:ring-0",
       label: "min-[0px]:sr-only",
@@ -506,7 +511,7 @@ defmodule Backpex.Fields.InlineCRUD do
 
   defp layout_classes(:sm) do
     %{
-      entries: "@sm:[display:table]",
+      entries: "@sm:[display:table] @sm:pb-0",
       header: "@sm:table-row",
       entry: "@sm:table-row @sm:p-0 @sm:ring-0",
       label: "@sm:sr-only",
@@ -520,7 +525,7 @@ defmodule Backpex.Fields.InlineCRUD do
 
   defp layout_classes(:xl) do
     %{
-      entries: "@xl:[display:table]",
+      entries: "@xl:[display:table] @xl:pb-0",
       header: "@xl:table-row",
       entry: "@xl:table-row @xl:p-0 @xl:ring-0",
       label: "@xl:sr-only",
@@ -534,7 +539,7 @@ defmodule Backpex.Fields.InlineCRUD do
 
   defp layout_classes(:"3xl") do
     %{
-      entries: "@3xl:[display:table]",
+      entries: "@3xl:[display:table] @3xl:pb-0",
       header: "@3xl:table-row",
       entry: "@3xl:table-row @3xl:p-0 @3xl:ring-0",
       label: "@3xl:sr-only",
@@ -548,7 +553,7 @@ defmodule Backpex.Fields.InlineCRUD do
 
   defp layout_classes(:"4xl") do
     %{
-      entries: "@4xl:[display:table]",
+      entries: "@4xl:[display:table] @4xl:pb-0",
       header: "@4xl:table-row",
       entry: "@4xl:table-row @4xl:p-0 @4xl:ring-0",
       label: "@4xl:sr-only",
