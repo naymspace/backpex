@@ -25,6 +25,7 @@ defmodule Backpex.LiveResource.IndexTest do
     def config(:adapter), do: StubAdapter
     def config(:primary_key), do: :id
     def pubsub, do: [server: Backpex.LiveResource.IndexTest.PubSub, topic: "index_test"]
+    def broadcast_topics(_item), do: ["index_test"]
 
     def can?(assigns, action, _item) do
       send(self(), {:can?, action, assigns})
