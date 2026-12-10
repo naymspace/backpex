@@ -194,23 +194,24 @@ defmodule Backpex.FormComponent do
   # `save-type` is the name of the submit buttons, so it is missing when the form is submitted without one, e.g. by
   # `form.requestSubmit()`. Such a submit saves the values like the default `:save` form action.
   def handle_event("save", %{"change" => change} = params, socket) do
-    socket = reread_item(socket)
-    %{assigns: %{live_action: live_action, fields: fields} = assigns} = socket
+    with_current_item(socket, fn current ->
+      %{assigns: %{live_action: live_action, fields: fields} = assigns} = current
 
-    form_action =
-      case params do
-        %{"save-type" => save_type} -> form_action(socket, save_type)
-        _params -> :save
-      end
+      form_action =
+        case params do
+          %{"save-type" => save_type} -> form_action(socket, save_type)
+          _params -> :save
+        end
 
-    change =
-      change
-      |> editable_changes(fields, assigns)
-      |> put_upload_change(socket, :insert)
-      |> drop_readonly_changes(fields, assigns)
-      |> drop_unused_changes()
+      change =
+        change
+        |> editable_changes(fields, assigns)
+        |> put_upload_change(current, :insert)
+        |> drop_readonly_changes(fields, assigns)
+        |> drop_unused_changes()
 
-    save(socket, live_action, change, form_action)
+      save(socket, current, live_action, change, form_action)
+    end)
   end
 
   def handle_event("save", _params, %{assigns: %{action_type: :item}} = socket) do
@@ -219,15 +220,16 @@ defmodule Backpex.FormComponent do
 
   # A form without any `change` params, e.g. one that only has upload fields.
   def handle_event("save", _params, socket) do
-    socket = reread_item(socket)
-    %{assigns: %{live_action: live_action, fields: fields} = assigns} = socket
+    with_current_item(socket, fn current ->
+      %{assigns: %{live_action: live_action, fields: fields} = assigns} = current
 
-    change =
-      %{}
-      |> put_upload_change(socket, :insert)
-      |> drop_readonly_changes(fields, assigns)
+      change =
+        %{}
+        |> put_upload_change(current, :insert)
+        |> drop_readonly_changes(fields, assigns)
 
-    save(socket, live_action, change, :save)
+      save(socket, current, live_action, change, :save)
+    end)
   end
 
   # Fields are live components that handle their own events. Anything else that reaches the form,
@@ -236,20 +238,42 @@ defmodule Backpex.FormComponent do
     noreply(socket)
   end
 
-  # The item in the assigns is the snapshot taken when the edit form was mounted, and the form may have been open for a
-  # long time. It is read again before the submitted values are filtered, so the editable and readonly checks, the
-  # uploads, the `:edit` check of `Backpex.Resource.update/6`, the changeset and the hooks all see the current record.
-  # An item that was deleted or has left the scope of the `item_query` raises `Backpex.NoResultsError`, as it does when
-  # the form is mounted.
-  defp reread_item(%{assigns: %{live_action: :edit}} = socket) do
+  # The item in the assigns is the one the edit form was opened with (the base item), and the form may have been open
+  # for a long time. A save reads the item again and calls `fun` with a socket that holds the current item, so the
+  # editable and readonly checks, the uploads and the `:edit` check answer for the record the write will touch. The
+  # changeset and the hooks keep the base item: the changes are then exactly the values the admin changed, and values
+  # others wrote to the other fields while the form was open are kept. An item that was deleted or has left the scope
+  # of the `item_query` is not saved.
+  defp with_current_item(%{assigns: %{live_action: :edit}} = socket, fun) do
     %{live_resource: live_resource, item: item, fields: fields} = socket.assigns
 
     primary_value = Backpex.LiveResource.primary_value(item, live_resource)
 
-    assign(socket, :item, Resource.get!(primary_value, fields, socket.assigns, live_resource))
+    case Resource.get(primary_value, fields, socket.assigns, live_resource) do
+      {:ok, %{} = current_item} -> socket |> assign(:item, current_item) |> fun.()
+      _gone -> gone(socket)
+    end
   end
 
-  defp reread_item(socket), do: socket
+  defp with_current_item(socket, fun), do: fun.(socket)
+
+  # The admin's input is lost, as there is no item left to save it on.
+  defp gone(socket) do
+    %{live_resource: live_resource, params: params} = socket.assigns
+
+    message =
+      Backpex.__(
+        {"%{resource} was not saved, as it no longer exists or is no longer available.",
+         %{resource: live_resource.singular_name()}},
+        live_resource
+      )
+
+    socket
+    |> clear_flash()
+    |> put_flash(:error, message)
+    |> push_navigate(to: Router.get_path(socket, live_resource, params, :index))
+    |> noreply()
+  end
 
   # Only keys of the rendered form actions count; anything else from the client is ignored.
   defp form_action(%{assigns: %{form_actions: form_actions}}, save_type) do
@@ -262,10 +286,13 @@ defmodule Backpex.FormComponent do
   # still arrive. Saving then would drop the refused files and crash when consuming the entries
   # that aren't done, after the item was saved. Entries that aren't done are refused as well: the
   # browser waits for them, but consuming them would raise.
-  defp save(socket, live_action, params, form_action) do
-    case refused_upload_fields(socket) do
-      [] -> handle_save(socket, live_action, params, form_action)
-      names -> refuse_save(socket, params, names)
+  #
+  # `current` is the socket with the current item for the checks, see `with_current_item/2`. For `:new` and resource
+  # actions it is `socket`.
+  defp save(socket, current, live_action, params, form_action) do
+    case refused_upload_fields(current) do
+      [] -> handle_save(socket, current, live_action, params, form_action)
+      names -> refuse_save(socket, current, params, names)
     end
   end
 
@@ -280,12 +307,13 @@ defmodule Backpex.FormComponent do
 
   defp refused_upload_fields(_socket), do: []
 
-  defp refuse_save(socket, params, names) do
+  defp refuse_save(socket, current, params, names) do
     %{live_resource: live_resource, fields: fields, item: item} = assigns = socket.assigns
 
     # Through `Backpex.__`, so the text is in `backpex.pot` with the field's other upload texts.
     message = Backpex.__("remove the files that can't be uploaded", live_resource)
-    changeset = Resource.change(item, params, fields, assigns, live_resource, assocs: editable_assocs(assigns))
+    assocs = editable_assocs(current.assigns)
+    changeset = Resource.change(item, params, fields, assigns, live_resource, assocs: assocs)
     changeset = Enum.reduce(names, changeset, &Ecto.Changeset.add_error(&2, &1, message))
     form = Component.to_form(changeset, as: :change)
 
@@ -297,7 +325,7 @@ defmodule Backpex.FormComponent do
     |> noreply()
   end
 
-  defp handle_save(socket, :new, params, form_action) do
+  defp handle_save(socket, _current, :new, params, form_action) do
     %{assigns: %{live_resource: live_resource, fields: fields, item: item, live_action: live_action} = assigns} = socket
 
     opts = [
@@ -340,7 +368,8 @@ defmodule Backpex.FormComponent do
     end
   end
 
-  defp handle_save(socket, :edit, params, form_action) do
+  # The changeset is built on the base item in `socket`, the `:edit` check answers for the current item in `current`.
+  defp handle_save(socket, current, :edit, params, form_action) do
     %{
       live_resource: live_resource,
       item: item,
@@ -348,11 +377,15 @@ defmodule Backpex.FormComponent do
       fields: fields
     } = socket.assigns
 
+    Authorization.authorize!(live_resource, current.assigns, :edit, current.assigns.item)
+
     opts = [
-      assocs: editable_assocs(socket.assigns),
+      # Authorized above, for the current item instead of the base item.
+      authorize?: false,
+      assocs: editable_assocs(current.assigns),
       before_save_fun: &live_resource.on_item_updating(socket, &1),
       after_save_fun: fn item ->
-        handle_uploads(socket, item)
+        handle_uploads(current, item)
         live_resource.on_item_updated(socket, item)
 
         {:ok, item}
@@ -388,7 +421,7 @@ defmodule Backpex.FormComponent do
     end
   end
 
-  defp handle_save(socket, :resource_action, params, _form_action) do
+  defp handle_save(socket, _current, :resource_action, params, _form_action) do
     %{
       assigns:
         %{

@@ -29,14 +29,10 @@ defmodule Backpex.Integration.Form.SaveTest do
     |> assert_has("p", text: "Phoenix", exact: true)
   end
 
-  # The form holds the item as it was when the form was mounted. Every test changes the row behind the LiveView's back
-  # and then saves the form.
+  # The form holds the item as it was when the form was mounted (the base item). Every test changes the row behind the
+  # LiveView's back and then saves the form.
   describe "saving an item that changed while the edit form was open" do
     setup %{conn: conn} do
-      # `visit/2` links the LiveView to the test process. Some of these tests make it crash, so the EXIT signal has to
-      # arrive as a message instead of killing the test.
-      Process.flag(:trap_exit, true)
-
       user = insert(:user, username: "alice", avatar: "old.png")
 
       session =
@@ -48,6 +44,10 @@ defmodule Backpex.Integration.Form.SaveTest do
     end
 
     test "raises ForbiddenError when the admin may no longer edit it", %{user: user, session: session} do
+      # `visit/2` links the LiveView to the test process. The save makes it crash, so the EXIT signal has to arrive as a
+      # message instead of killing the test.
+      Process.flag(:trap_exit, true)
+
       # `Backpex.Test.UserLive.can?/3` denies `:edit` for the user named "locked".
       user |> Ecto.Changeset.change(username: "locked") |> Repo.update!()
 
@@ -56,48 +56,72 @@ defmodule Backpex.Integration.Form.SaveTest do
       assert Repo.get(User, user.id).username == "locked"
     end
 
-    test "raises NoResultsError when it has left the scope of the item query", %{user: user, session: session} do
+    test "returns to the index with a message when it has left the scope of the item query", %{
+      user: user,
+      session: session
+    } do
       # `Backpex.Test.UserLive.item_query/3` hides soft-deleted users.
       user |> Ecto.Changeset.change(deleted_at: DateTime.utc_now(:second)) |> Repo.update!()
 
-      assert {{%Backpex.NoResultsError{}, _stacktrace}, _mfa} = catch_exit(click_button(session, "Save"))
+      session
+      |> click_button("Save")
+      |> assert_path(~p"/admin/users")
+      |> assert_has("div", text: "User was not saved, as it no longer exists or is no longer available.")
 
       assert Repo.get(User, user.id).username == "alice"
     end
 
-    test "raises NoResultsError when it was deleted", %{user: user, session: session} do
+    test "returns to the index with a message when it was deleted", %{user: user, session: session} do
       Repo.delete!(user)
 
-      assert {{%Backpex.NoResultsError{}, _stacktrace}, _mfa} = catch_exit(click_button(session, "Save"))
+      session
+      |> click_button("Save")
+      |> assert_path(~p"/admin/users")
+      |> assert_has("div", text: "User was not saved, as it no longer exists or is no longer available.")
     end
 
     test "keeps the value of a field that turned readonly", %{user: user, session: session} do
-      # The age field of `Backpex.Test.UserLive` is readonly for users with this avatar. The form still holds the age
-      # the item had on mount.
+      # The age field of `Backpex.Test.UserLive` is readonly for users with this avatar. The admin changes it, but it
+      # is readonly for the item as it is now.
       user |> Ecto.Changeset.change(avatar: "frozen.png", age: 40) |> Repo.update!()
 
       session
+      |> fill_in("Age", with: "50")
       |> click_button("Save")
       |> assert_path(~p"/admin/users")
 
       assert %User{username: "bob", age: 40} = Repo.get(User, user.id)
     end
 
-    test "saves the values of the form and keeps the new values the form has no field for", %{
+    test "saves only the values the admin changed and keeps the values others wrote to the other fields", %{
       user: user,
       session: session
     } do
-      # The form has no field for the avatar, and its age field still holds the value the item had on mount.
+      # The form has no field for the avatar. Its age field still holds the value of the base item, as the admin did
+      # not touch it.
       user |> Ecto.Changeset.change(avatar: "new.png", age: 40) |> Repo.update!()
 
       session
       |> click_button("Save")
       |> assert_path(~p"/admin/users")
 
-      assert %User{username: "bob", avatar: "new.png", age: 30} = Repo.get(User, user.id)
+      assert %User{username: "bob", avatar: "new.png", age: 40} = Repo.get(User, user.id)
 
-      # The `item` assign of the socket that `on_item_updated/2` receives is the item as it was right before the save.
-      assert_received {:on_item_updated, %User{username: "alice", avatar: "new.png", age: 40}, %User{username: "bob"}}
+      # The `item` assign of the socket that `on_item_updated/2` receives is the base item.
+      assert_received {:on_item_updated, %User{username: "alice", avatar: "old.png", age: 30}, %User{username: "bob"}}
+    end
+
+    test "saves the value of a field the admin changed over a value someone else wrote to it", %{
+      user: user,
+      session: session
+    } do
+      user |> Ecto.Changeset.change(username: "carol") |> Repo.update!()
+
+      session
+      |> click_button("Save")
+      |> assert_path(~p"/admin/users")
+
+      assert Repo.get(User, user.id).username == "bob"
     end
   end
 

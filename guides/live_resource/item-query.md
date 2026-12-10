@@ -35,6 +35,10 @@ The example above will filter all posts by a published boolean on `index` view. 
 
 Make sure to always cover all possible cases or add a fallback `item_query/3` function that just returns the query.
 
+The `item_query` also scopes writes. Saving the edit form or an inline edit of an `index_editable` field, and running an
+item action, read the item again through it right before they write. An item that has left its scope in the meantime
+is not saved, see [Saving an edit re-reads the item](../authorization/live-resource-authorization.md#saving-an-edit-re-reads-the-item).
+
 > #### Important {: .info}
 >
 > Note that it is not possible to use an anonymous function for `item_query` configuration. You must refer to a public function defined within a module.
