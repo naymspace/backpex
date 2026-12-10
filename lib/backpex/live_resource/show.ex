@@ -11,8 +11,8 @@ defmodule Backpex.LiveResource.Show do
 
   def mount(params, _session, socket, live_resource) do
     socket
-    |> Backpex.LiveResource.maybe_subscribe_to_pubsub(live_resource)
     |> assign(:live_resource, live_resource)
+    |> Backpex.LiveResource.maybe_subscribe_to_pubsub(live_resource)
     |> assign(:panels, Backpex.LiveResource.Config.validate_panels!(live_resource.panels(), live_resource))
     |> assign(:fluid?, live_resource.config(:fluid?))
     |> assign(:fields, live_resource.fields(:show, socket.assigns))
@@ -30,7 +30,7 @@ defmodule Backpex.LiveResource.Show do
     |> noreply()
   end
 
-  # The topic carries the events of all items of the resource. Only an update of the shown item is read. `:return_to`
+  # The topics carry the events of other items too. Only an update of the shown item is read. `:return_to`
   # stays as it is: while the confirmation dialog of an item action is open, it is where the action leads afterwards.
   def handle_info({"backpex:updated", updated_item}, socket) do
     %{live_resource: live_resource, item: item} = socket.assigns

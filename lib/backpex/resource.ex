@@ -233,12 +233,17 @@ defmodule Backpex.Resource do
       if action == :insert, do: adapter.insert(changeset, live_resource), else: adapter.update(changeset, live_resource)
     end)
     |> after_save(after_save_fun)
-    |> broadcast(event_name, live_resource)
+    |> broadcast(event_name, live_resource, if(action == :update, do: [item], else: []))
   end
 
   @doc """
   Updates multiple items from a given repository and schema.
-  Additionally broadcasts the corresponding event, when PubSub config is given.
+  Additionally broadcasts the corresponding event for each item.
+
+  The events go to the topics that `c:Backpex.LiveResource.broadcast_topics/1` returns for the items as they are passed
+  in, from before the update, since the items are not read again. An update that moves items into another scope, e.g.
+  to another tenant, therefore doesn't reach the views of that scope. Read the items again after the update and call
+  `broadcast/3` for each if those views need to reload.
 
   Authorizes `:edit` for every item before touching the adapter. See the "Authorization" section in
   the module documentation.
@@ -373,16 +378,29 @@ defmodule Backpex.Resource do
   defp after_save(error, _func), do: error
 
   @doc """
-  Broadcasts `event` on the `live_resource` topic in case `result` contains `{:ok, item}`.
-  """
-  def broadcast({:ok, item} = result, event, live_resource) do
-    [server: pubsub, topic: topic] = live_resource.pubsub()
+  Broadcasts `{event, item}` and `{"backpex:" <> event, item}` in case `result` contains `{:ok, item}`.
 
-    Phoenix.PubSub.broadcast(pubsub, topic, {event, item})
-    Phoenix.PubSub.broadcast(pubsub, topic, {"backpex:" <> event, item})
+  The messages go to each topic `c:Backpex.LiveResource.broadcast_topics/1` returns for the item, by default the topic of
+  the `pubsub` option. Call it from your own code after a change Backpex didn't make, so the open views reload.
+  """
+  def broadcast(result, event, live_resource), do: broadcast(result, event, live_resource, [])
+
+  # `previous_items` add their topics to those of the item: an update reaches the views of the item before and after it.
+  defp broadcast({:ok, item} = result, event, live_resource, previous_items) do
+    server = live_resource.pubsub()[:server]
+
+    topics =
+      [item | previous_items]
+      |> Enum.flat_map(&live_resource.broadcast_topics/1)
+      |> Enum.uniq()
+
+    for topic <- topics do
+      Phoenix.PubSub.broadcast(server, topic, {event, item})
+      Phoenix.PubSub.broadcast(server, topic, {"backpex:" <> event, item})
+    end
 
     result
   end
 
-  def broadcast(result, _event, _opts), do: result
+  defp broadcast(result, _event, _live_resource, _previous_items), do: result
 end
