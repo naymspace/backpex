@@ -10,7 +10,6 @@
     "github>pehbehbeh/renovate-config//customManagers/hexTailwind",
     ":reviewer(Flo0807)",
     "helpers:pinGitHubActionDigestsToSemver",
-    "security:minimumReleaseAgeNpm",
     "local>naymspace/backpex//.github/renovate/minimumReleaseAgeHex"
   ],
   "additionalBranchPrefix": "{{packageFileDir}}-",
