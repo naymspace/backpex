@@ -105,6 +105,8 @@ The `item_query` function must build on the incoming `query` argument (use `from
 | `index_row_class/4` | nil | Custom CSS for table rows |
 | `render_resource_slot/3` | default HTML | Override UI slots |
 | `translate/1` | delegates to `Backpex.translate/1` | Override UI strings |
+| `broadcast_topics/1` | topic of the `pubsub` option | `fn item -> [topic]`, the PubSub topics of an item's events, e.g. per tenant |
+| `subscription_topics/1` | topic of the `pubsub` option | `fn assigns -> [topic]`, the topics the index and show views subscribe to; must cover every item `item_query` can show |
 
 ## Router Setup
 

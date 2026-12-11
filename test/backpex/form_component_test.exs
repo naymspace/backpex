@@ -65,6 +65,7 @@ defmodule Backpex.FormComponentTest do
     def can?(_assigns, _action, _item), do: true
     def singular_name, do: "Item"
     def pubsub, do: [server: PubSub, topic: "items"]
+    def broadcast_topics(_item), do: ["items"]
     def form_actions(_assigns, default_actions), do: default_actions
     def on_item_creating(socket, change), do: run_hook(socket, :on_item_creating, change)
     def on_item_updating(socket, change), do: run_hook(socket, :on_item_updating, change)

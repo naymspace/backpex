@@ -48,7 +48,7 @@ defmodule Backpex.LiveResource do
         ],
         topic: [
           doc: """
-          The topic for PubSub.
+          The topic for PubSub, which `c:broadcast_topics/1` and `c:subscription_topics/1` return by default.
 
           By default a stringified version of the live resource module name is used.
           """,
@@ -369,6 +369,35 @@ defmodule Backpex.LiveResource do
             ) ::
               binary()
 
+  @doc ~S"""
+  The PubSub topics that the events of an item go to. See the [PubSub](listen-to-pubsub-events.md) guide.
+
+  Receives the created, updated or deleted item. An update goes to the topics of the item before and after the update, so
+  an item that moves to another topic reaches the views of both. Defaults to the topic of the `pubsub` option.
+
+  ## Example
+
+      @impl Backpex.LiveResource
+      def broadcast_topics(%{tenant_id: tenant_id}), do: ["posts:tenant:#{tenant_id}"]
+  """
+  @callback broadcast_topics(item :: map()) :: [String.t()]
+
+  @doc ~S"""
+  The PubSub topics that the index and show views subscribe to. See the [PubSub](listen-to-pubsub-events.md) guide.
+
+  Receives the assigns of the view when it mounts: the assigns of your `on_mount` hooks, e.g. the current scope,
+  `:live_action` and `:live_resource`. Defaults to the topic of the `pubsub` option.
+
+  The topics must cover every item that the item query can show in that view, or the view misses the events of the
+  items left out. Each topic should be one that `c:broadcast_topics/1` returns for some items.
+
+  ## Example
+
+      @impl Backpex.LiveResource
+      def subscription_topics(%{current_scope: scope}), do: ["posts:tenant:#{scope.tenant.id}"]
+  """
+  @callback subscription_topics(assigns :: map()) :: [String.t()]
+
   @doc """
   This function can be used to provide custom translations for texts. See the [translations guide](/guides/translations/translations.md#modify-strings) for detailed information.
 
@@ -468,7 +497,15 @@ defmodule Backpex.LiveResource do
       @impl Backpex.LiveResource
       def form_actions(_assigns, default_actions), do: default_actions
 
+      @impl Backpex.LiveResource
+      def broadcast_topics(_item), do: [pubsub()[:topic]]
+
+      @impl Backpex.LiveResource
+      def subscription_topics(_assigns), do: [pubsub()[:topic]]
+
       defoverridable can?: 3,
+                     broadcast_topics: 1,
+                     subscription_topics: 1,
                      fields: 0,
                      filters: 0,
                      filters: 1,
@@ -1086,12 +1123,13 @@ defmodule Backpex.LiveResource do
   end
 
   @doc """
-  Subscribes to PubSub if the socket is connected.
+  Subscribes to the topics of `c:subscription_topics/1` if the socket is connected.
   """
   def maybe_subscribe_to_pubsub(socket, live_resource) do
     if Phoenix.LiveView.connected?(socket) do
-      [server: server, topic: topic] = live_resource.pubsub()
-      Phoenix.PubSub.subscribe(server, topic)
+      server = live_resource.pubsub()[:server]
+
+      for topic <- live_resource.subscription_topics(socket.assigns), do: Phoenix.PubSub.subscribe(server, topic)
     end
 
     socket

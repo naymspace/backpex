@@ -190,6 +190,7 @@ defmodule Backpex.FieldTest do
     def config(:adapter), do: StubAdapter
     def config(:primary_key), do: :id
     def pubsub, do: [server: PubSub, topic: "field_test"]
+    def broadcast_topics(_item), do: ["field_test"]
 
     def can?(assigns, action, _item) do
       send(self(), {:can?, action, assigns})
