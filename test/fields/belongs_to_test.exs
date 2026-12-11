@@ -198,6 +198,11 @@ defmodule Backpex.Fields.BelongsToTest do
       assert LazyHTML.attribute(root, "phx-target") == ["1"]
       assert document |> LazyHTML.query("[data-part=value-label]") |> LazyHTML.text() == "Bert"
       assert document |> LazyHTML.query("[data-part=popup], [role=option]") |> Enum.empty?()
+
+      document = render_index_form([index_editable: true, lazy_index_form: false], queryable: Category)
+
+      assert document |> LazyHTML.query("#index-form-input-category-7") |> LazyHTML.attribute("data-on-activate") == []
+      assert document |> LazyHTML.query("[role=option]") |> LazyHTML.attribute("data-value") == ["1", "2"]
     end
 
     test "names the binding of the options query after the schema, also of a schema with a source" do

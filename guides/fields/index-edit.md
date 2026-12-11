@@ -79,9 +79,12 @@ Index forms that send their own event to the field component with `phx-target={@
 ## Selects in many rows
 
 The index forms of `Backpex.Fields.Select` and `Backpex.Fields.BelongsTo` render their select without its popup and
-options until the admin first opens it in a row. A custom field that renders `Backpex.HTML.Combobox.select/1` or
-`Backpex.HTML.Combobox.combobox/1` in its index form can do the same with `on_activate`: the component pushes the event
-to the field component when it is first opened, and the field renders it without `on_activate` from then on.
+options until the admin first opens it in a row. The first opening of a row then waits for the server; set
+`lazy_index_form: false` on the field to render the select of every row in full.
+
+A custom field that renders `Backpex.HTML.Combobox.select/1` or `Backpex.HTML.Combobox.combobox/1` in its index form can
+do the same with `on_activate`: the component pushes the event to the field component when it is first opened, and the
+field renders it without `on_activate` from then on.
 
 ```elixir
 @impl Backpex.Field

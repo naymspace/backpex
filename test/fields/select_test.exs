@@ -247,11 +247,13 @@ defmodule Backpex.Fields.SelectTest do
       end
     end
 
-    test "renders the select in full outside of the field component" do
-      document = render_index_form([A: "a", B: "b"], "b", [], myself: nil)
+    test "renders the select in full outside of the field component and with lazy_index_form: false" do
+      for {field_options, assigns} <- [{[], [myself: nil]}, {[lazy_index_form: false], []}] do
+        document = render_index_form([A: "a", B: "b"], "b", field_options, assigns)
 
-      assert attribute(document, "#index-form-input-role-1", "data-on-activate") == []
-      assert texts(document, "[role=option]") == ["A", "B"]
+        assert attribute(document, "#index-form-input-role-1", "data-on-activate") == []
+        assert texts(document, "[role=option]") == ["A", "B"]
+      end
     end
 
     test "a readonly field is disabled" do

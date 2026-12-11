@@ -198,6 +198,22 @@ defmodule Backpex.Integration.Index.IndexEditTest do
     end
   end
 
+  # The select field of `Backpex.Test.IndexEditSampleLive` renders its rows lazily, the category field in full.
+  describe "lazy index forms" do
+    test "render the select of a row without its options until it is opened, unless the field opts out", %{conn: conn} do
+      sample = insert(:sample, select: :one, category: insert(:category))
+      select = "#index-form-input-select-#{sample.id}"
+      category = "#index-form-input-category-#{sample.id}"
+
+      conn
+      |> visit(~p"/admin/index-edit-samples")
+      |> assert_has("#{select}[data-on-activate=activate]")
+      |> refute_has("#{select} [role=option]")
+      |> refute_has("#{category}[data-on-activate]")
+      |> assert_has("#{category} [role=option]")
+    end
+  end
+
   # The author of a post is an index editable BelongsTo field with an `options_query` that excludes deleted users.
   describe "index editable belongs to field" do
     test "lists the options of the options_query in every row", %{conn: conn} do

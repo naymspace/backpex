@@ -60,6 +60,15 @@ defmodule Backpex.Fields.BelongsTo do
       """,
       type: {:or, [:pos_integer, nil]}
     ],
+    lazy_index_form: [
+      doc: """
+      Whether each row of the index view renders the select of its index form without the popup and the options until
+      the admin first opens it, which keeps an index with many rows small. The first opening of a row then waits for the
+      server. Set it to `false` to render the select of every row in full. Only applies with `index_editable`.
+      """,
+      type: :boolean,
+      default: true
+    ],
     debounce: [
       doc: "Timeout value (in milliseconds), \"blur\" or function that receives the assigns.",
       type: {:or, [:pos_integer, :string, {:fun, 1}]}
@@ -84,7 +93,8 @@ defmodule Backpex.Fields.BelongsTo do
   no loaded page.
 
   On the index view, each row renders the select without its popup and options until the admin first opens it, so an
-  index with many rows stays small, see `on_activate` in `Backpex.HTML.Combobox`.
+  index with many rows stays small, see `on_activate` in `Backpex.HTML.Combobox`. Set `lazy_index_form: false` to
+  render it in full.
 
   ## Field-specific options
 
@@ -674,11 +684,12 @@ defmodule Backpex.Fields.BelongsTo do
     assign_local_select(assigns, options)
   end
 
-  # The index form of a row renders the select without its popup until the admin opens it. Rendered outside of the
-  # field component, e.g. by a test, there is no component to activate, so it renders the select in full.
+  # The index form of a row renders the select without its popup until the admin opens it. With
+  # `lazy_index_form: false`, or rendered outside of the field component, e.g. by a test, where there is no component
+  # to activate, it renders the select in full.
   defp assign_activation(assigns) do
     target = Map.get(assigns, :myself)
-    activated = Map.get(assigns, :activated, false)
+    activated = Map.get(assigns, :activated, false) or Map.get(assigns.field_options, :lazy_index_form) == false
 
     assigns
     |> assign(:target, target)
