@@ -673,3 +673,119 @@ describe('BackpexCombobox modes', () => {
     expect(moves).toEqual(['next'])
   })
 })
+
+describe('BackpexCombobox activation', () => {
+  // A component rendered with `on_activate`: its root has the event, but no popup until the server renders it.
+  function hookFor (mode) {
+    const hook = Object.create(Combobox)
+    const attributes = new Map([['phx-hook', 'BackpexCombobox']])
+    const parts = { trigger: { name: 'trigger' } }
+
+    hook.el = {
+      id: 'status',
+      dataset: { mode, onActivate: 'activate' },
+      getAttribute (name) { return attributes.get(name) ?? null },
+      hasAttribute (name) { return attributes.has(name) },
+      toggleAttribute (name, force) { force ? attributes.set(name, '') : attributes.delete(name) }
+    }
+    hook.parts = parts
+    hook.part = (name) => parts[name] ?? null
+    hook.isOpen = false
+    hook.query = ''
+    hook.labels = new Map()
+    hook.activation = null
+    hook.searchSeq = 0
+    hook.pushes = []
+    hook.pushEvent = (event, payload) => new Promise((resolve) => hook.pushes.push({ event, payload, resolve }))
+    return hook
+  }
+
+  // What `updated` does around the activation, without the DOM of an open popup.
+  function stubUpdate (hook) {
+    hook.opened = 0
+    hook.typed = []
+    hook.searched = []
+    hook.rememberLabels = () => {}
+    hook.syncOptions = () => {}
+    hook.selectedValues = () => []
+    hook.syncOpenState = () => {}
+    hook.open = () => { hook.opened++; hook.isOpen = true }
+    hook.typeaheadKey = (key) => hook.typed.push(key)
+    hook.search = (query) => hook.searched.push(query)
+  }
+
+  function key (key, target) {
+    const event = { key, target, prevented: false }
+    event.preventDefault = () => { event.prevented = true }
+    return event
+  }
+
+  test('opening it pushes the event once, and keys typed meanwhile wait for the popup', () => {
+    const hook = hookFor('select')
+    hook.open()
+    hook.open()
+    expect(hook.pushes.map(({ event, payload }) => ({ event, payload }))).toEqual([{ event: 'activate', payload: { id: 'status' } }])
+
+    const event = key('b', hook.parts.trigger)
+    hook.handleKeydown(event)
+    expect(event.prevented).toBe(true)
+    expect(hook.activation.keys).toBe('b')
+    expect(hook.pushes.length).toBe(1)
+  })
+
+  test('a printable key activates it, too', () => {
+    const hook = hookFor('combobox')
+    hook.handleKeydown(key('k', hook.parts.trigger))
+
+    expect(hook.pushes.map(({ event }) => event)).toEqual(['activate'])
+    expect(hook.activation.keys).toBe('k')
+  })
+
+  test('once the server rendered the popup, it opens and applies the typed keys', () => {
+    const select = hookFor('select')
+    select.activate('br')
+    stubUpdate(select)
+    select.parts.popup = {}
+    select.updated()
+
+    expect(select.opened).toBe(1)
+    expect(select.typed).toEqual(['b', 'r'])
+    expect(select.activation).toBe(null)
+
+    const combobox = hookFor('combobox')
+    combobox.activate('ka')
+    stubUpdate(combobox)
+    combobox.parts.popup = {}
+    combobox.parts.search = { value: '' }
+    combobox.updated()
+
+    expect(combobox.opened).toBe(1)
+    expect(combobox.parts.search.value).toBe('ka')
+    expect(combobox.searched).toEqual(['ka'])
+  })
+
+  test('a patch without the popup keeps it waiting, and a reply without one lets it push again', async () => {
+    const hook = hookFor('select')
+    hook.activate()
+    stubUpdate(hook)
+    hook.updated()
+    expect(hook.opened).toBe(0)
+    expect(hook.activation).not.toBe(null)
+
+    hook.pushes[0].resolve()
+    await Promise.resolve()
+    expect(hook.activation).toBe(null)
+
+    hook.activate()
+    expect(hook.pushes.length).toBe(2)
+  })
+
+  test('without on_activate, a component without popup does nothing', () => {
+    const hook = hookFor('select')
+    delete hook.el.dataset.onActivate
+    hook.open()
+
+    expect(hook.pushes).toEqual([])
+    expect(hook.activation).toBe(null)
+  })
+})

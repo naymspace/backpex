@@ -1531,6 +1531,7 @@ var combobox_default = {
     this.popupMaxHeight = Infinity;
     this.popupMaxWidth = Infinity;
     this.popupWidth = 0;
+    this.activation = null;
     this.controller = new AbortController();
     const options = { signal: this.controller.signal };
     const on = (type, handler) => {
@@ -1591,6 +1592,12 @@ var combobox_default = {
     this.el.toggleAttribute("data-loading", this.searchPending);
     this.part("listbox")?.toggleAttribute("aria-busy", this.searchPending);
     this.syncOpenState();
+    if (this.activation && this.part("popup")) {
+      const { keys } = this.activation;
+      this.activation = null;
+      this.open();
+      this.replayKeys(keys);
+    }
   },
   destroyed() {
     this.controller.abort();
@@ -1909,7 +1916,11 @@ var combobox_default = {
   // Open state
   open() {
     const popup = this.part("popup");
-    if (this.isOpen || !popup) return;
+    if (this.isOpen) return;
+    if (!popup) {
+      this.activate();
+      return;
+    }
     if (!popup.matches(":popover-open")) popup.showPopover();
     this.isOpen = true;
     this.attachOpenListeners();
@@ -1951,6 +1962,38 @@ var combobox_default = {
   toggle() {
     if (this.isOpen) this.close({ focus: true });
     else this.open();
+  },
+  // With `on_activate`, the server renders the popup only when the admin
+  // first opens the component: push the event once, remember the keys typed
+  // until the reply, and let `updated` open the popup.
+  activate(keys = "") {
+    const event = this.el.dataset.onActivate;
+    if (!event) return;
+    if (this.activation) {
+      this.activation.keys += keys;
+      return;
+    }
+    this.activation = { keys };
+    const result = this.pushToServer(event, { id: this.el.id });
+    const settle = () => {
+      if (!this.part("popup")) this.activation = null;
+    };
+    if (result && typeof result.then === "function") result.then(settle, settle);
+  },
+  awaitsActivation() {
+    return Boolean(this.el.dataset.onActivate) && !this.part("popup");
+  },
+  // Applies the characters typed before the popup was there: they jump to an
+  // option of a select and go into the search input of a combobox.
+  replayKeys(keys) {
+    if (keys === "" || !this.isOpen) return;
+    const search = this.part("search");
+    if (search) {
+      search.value += keys;
+      this.search(search.value);
+      return;
+    }
+    for (const key of keys) this.typeaheadKey(key);
   },
   syncOpenState() {
     const trigger = this.part("trigger");
@@ -2191,6 +2234,7 @@ var combobox_default = {
     };
     if (result && typeof result.then === "function") result.then(done, done);
     else done();
+    return result;
   },
   setSearchPending(pending) {
     this.searchPending = pending;
@@ -2348,6 +2392,11 @@ var combobox_default = {
         return;
       default:
         if (!onTrigger || !isPrintableKey(event)) return;
+        if (this.awaitsActivation()) {
+          event.preventDefault();
+          this.activate(event.key);
+          return;
+        }
         if (input && this.isOpen) input.focus({ preventScroll: true });
         else if (input) this.open();
         else {
