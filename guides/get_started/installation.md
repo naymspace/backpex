@@ -42,7 +42,7 @@ In your `mix.exs`:
 defp deps do
   [
     ...
-    {:backpex, "~> 0.23"}
+    {:backpex, "~> 0.25"}
   ]
 end
 ```
