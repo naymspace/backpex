@@ -23,8 +23,8 @@ defmodule Backpex.LiveResource.Index do
   def mount(params, session, socket, live_resource) do
     socket =
       socket
-      |> LiveResource.maybe_subscribe_to_pubsub(live_resource)
       |> assign(:live_resource, live_resource)
+      |> LiveResource.maybe_subscribe_to_pubsub(live_resource)
       |> assign(:panels, LiveResource.Config.validate_panels!(live_resource.panels(), live_resource))
       |> assign(:fluid?, live_resource.config(:fluid?))
       |> assign(:fields, live_resource.fields(socket.assigns.live_action, socket.assigns))

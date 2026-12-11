@@ -73,6 +73,8 @@ There are two kinds of checks, and both run:
 | --- | --- | --- |
 | `:index` / `:show` view mounts | `:index` / `:show` | the item, for `:show` |
 | `:new` / `:edit` form mounts | `:new` / `:edit` | the item, for `:edit` |
+| `:edit` form is saved | `:edit` | the item, **re-read** |
+| inline edit of an `index_editable` field is saved | `:edit` | the item, **re-read** |
 | `Backpex.Resource.insert/6` | `:new` | `nil` |
 | `Backpex.Resource.update/6` | `:edit` | the item |
 | `Backpex.Resource.update_all/5` | `:edit` | each item |
@@ -97,6 +99,20 @@ The check when the modal *opens* is deliberately not re-read: it only decides wh
 > #### A re-read is not a lock {: .warning}
 >
 > A window remains between the re-read and whatever `c:Backpex.ItemAction.handle/3` writes. Backpex does not open a transaction or lock the rows here — `handle/3` owns the write and decides what isolation it needs. An action that requires strict atomicity has to re-read and lock inside its own `handle/3`, for example in an `c:Ecto.Repo.transaction/2` with a `lock: "FOR UPDATE"` query.
+
+### Saving an edit re-reads the item
+
+The edit form holds the item it was opened with, and a form can stay open as long as a confirmation modal. When it is saved, Backpex therefore re-reads the item by its primary key first, before it looks at the submitted values. The re-read goes through the adapter like the one of the item actions, so [`item_query/3`](item-query.html) applies.
+
+The **re-read** record answers the checks: which fields are editable or readonly, which uploads are saved, and `can?(assigns, :edit, item)`. A field that has turned readonly for the re-read record is not saved, and a record the admin may no longer edit raises `Backpex.ForbiddenError`. If the row was deleted, or has left the scope of the `item_query`, nothing is saved: the admin gets a flash message and is taken to the index view, and the input of the form is lost.
+
+The changeset is built on the item the form was opened with, and `c:Backpex.LiveResource.on_item_updating/2` and `c:Backpex.LiveResource.on_item_updated/2` see that item in the `item` assign. The changes of the changeset are therefore the fields whose submitted value differs from the item the admin saw, and only these are written. A value someone else wrote to another field while the form was open is kept. A field the admin changed is saved with the admin's value, also when someone else wrote to it in the meantime: the last save of a field wins.
+
+Inline edits of `index_editable` fields re-read the item as well, whether the index view saves them or a custom field saves them with `Backpex.Field.handle_index_editable/3`. Their change is built on the re-read item, as it only holds the one field. They do not raise: an edit of an item that is gone, out of scope or no longer editable is not saved and its value is marked as invalid.
+
+As for item actions, the re-read is not a lock. `Backpex.Resource.update/6` runs in no transaction with it, so a change made between the re-read and the write is not seen. If a rule must hold at the moment of the write, enforce it in the changeset with `Ecto.Changeset.prepare_changes/2`, which runs in the transaction of the write, or with a database constraint.
+
+`Backpex.Resource.update/6` itself does not re-read: it authorizes and updates the item you pass. Pass a current one when you call it in your own code.
 
 ### Strict semantics
 

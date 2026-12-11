@@ -24,6 +24,10 @@ msgid "%{resource} has been edited successfully."
 msgstr ""
 
 #, elixir-autogen, elixir-format
+msgid "%{resource} was not saved, as it no longer exists or is no longer available."
+msgstr ""
+
+#, elixir-autogen, elixir-format
 msgid "%{value} added"
 msgstr ""
 

@@ -93,7 +93,7 @@ def on_item_created(socket, item) do
 end
 ```
 
-When an item is saved with the form, the item before the update is still in the `item` assign of the socket that `on_item_updated/2` receives.
+When an item is saved with the form, the item before the update is still in the `item` assign of the socket that `on_item_updated/2` receives. It is the item the form was opened with, as the changeset is built on it.
 
 ## Custom Code
 
