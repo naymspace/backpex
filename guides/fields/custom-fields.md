@@ -53,6 +53,51 @@ The `render_form/1` function returns markup that is used to render a form on `ed
 
 See `Backpex.Field` for more information on the available callback functions. For example, you can implement `render_index_form/1` to make the field editable in the index view.
 
+## Selects, comboboxes and tags
+
+For a select with multiple selection, a search or custom option markup, render one of the components of
+`Backpex.HTML.Combobox` instead of an input:
+
+- `Backpex.HTML.Combobox.select/1` for a list short enough to scan, without a text input
+- `Backpex.HTML.Combobox.combobox/1` for a long list, with a search input in its popup, in the browser or on the
+  server
+- `Backpex.HTML.Combobox.tags_input/1` for values the admin types, e.g. tags, with the options as suggestions
+
+They submit their value like a native select, so the field needs no event handlers:
+
+```elixir
+@impl Backpex.Field
+def render_form(assigns) do
+  ~H"""
+  <div>
+    <Layout.field_container>
+      <:label>
+        <Layout.input_label
+          id={"#{@form[@name].id}-label"}
+          for={"#{@form[@name].id}-trigger"}
+          text={@field_options[:label]}
+        />
+      </:label>
+      <Backpex.HTML.Combobox.combobox
+        field={@form[@name]}
+        options={@field_options[:options]}
+        readonly={@readonly}
+        live_resource={@live_resource}
+        translate_error_fun={Backpex.Field.translate_error_fun(@field_options, assigns)}
+        help_text={Backpex.Field.help_text(@field_options, assigns)}
+        aria-labelledby={"#{@form[@name].id}-label"}
+      />
+    </Layout.field_container>
+  </div>
+  """
+end
+```
+
+The label of the field is outside the combobox here, so `aria-labelledby` names it and `for` points to the button of
+the combobox, whose id is the id of the form field followed by `-trigger`. For a tags input, `for` points to its text
+input, `"#{@form[@name].id}-input"`. See `Backpex.HTML.Combobox` for multiple selection, server search, the slots and
+the events.
+
 ## Form params
 
 The form passes only the params of the fields an admin may edit to the changeset and drops all others. A field submits

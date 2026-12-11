@@ -61,24 +61,64 @@ defmodule Backpex.Integration.Fields.HasManyTest do
     end
   end
 
-  describe "the search of the options" do
-    setup do
-      for name <- ["c_sharp", "cxsharp", "100%", "1000", "back\\slash", "backslash"], do: insert(:tag, name: name)
-      :ok
+  # The combobox of the form pushes the text of its search input as "search" and "Show more" is a button below its
+  # options. The tags are elixir, erlang and rust.
+  describe "the options of the form" do
+    test "are searched on the server by the display field" do
+      socket = update_field(%Socket{}, form(%Post{tags: []}, ""))
+
+      assert option_labels(socket) == ~w[elixir erlang rust]
+
+      {:noreply, socket} = HasMany.handle_event("search", %{"query" => "RL", "id" => "change_tags"}, socket)
+
+      assert option_labels(socket) == ~w[erlang]
+
+      # The combobox pushes an empty search when its popup closes.
+      {:noreply, socket} = HasMany.handle_event("search", %{"query" => "", "id" => "change_tags"}, socket)
+
+      assert option_labels(socket) == ~w[elixir erlang rust]
     end
 
-    test "matches LIKE wildcards and backslashes literally", %{conn: conn} do
-      conn
-      |> visit(~p"/admin/posts/new")
-      |> search_tags("c_s")
-      |> assert_has("#has-many-tags label span", text: "c_sharp", exact: true)
-      |> refute_has("#has-many-tags label span", text: "cxsharp", exact: true)
-      |> search_tags("100%")
-      |> assert_has("#has-many-tags label span", text: "100%", exact: true)
-      |> refute_has("#has-many-tags label span", text: "1000", exact: true)
-      |> search_tags("back\\")
-      |> assert_has("#has-many-tags label span", text: "back\\slash", exact: true)
-      |> refute_has("#has-many-tags label span", text: "backslash", exact: true)
+    test "are loaded page by page, and a search starts at the first page again" do
+      socket = update_field(%Socket{}, form(%Post{tags: []}, ""), %{query_limit: 2})
+
+      assert option_labels(socket) == ~w[elixir erlang]
+      assert socket.assigns.show_more
+
+      {:noreply, socket} = HasMany.handle_event("show-more", %{}, socket)
+
+      assert option_labels(socket) == ~w[elixir erlang rust]
+      refute socket.assigns.show_more
+
+      {:noreply, socket} = HasMany.handle_event("search", %{"query" => "e", "id" => "change_tags"}, socket)
+
+      assert option_labels(socket) == ~w[elixir erlang]
+      refute socket.assigns.show_more
+    end
+
+    test "keep a selected item that the search does not find", %{tags: tags} do
+      socket = update_field(%Socket{}, form(%Post{tags: [tags["rust"]]}, ""))
+
+      {:noreply, socket} = HasMany.handle_event("search", %{"query" => "eli", "id" => "change_tags"}, socket)
+      socket = update_field(socket, form(%Post{tags: [tags["rust"]]}, ""))
+
+      assert option_labels(socket) == ~w[elixir]
+      assert socket.assigns.selected == [{"rust", tags["rust"].id}]
+    end
+
+    test "match LIKE wildcards and backslashes of the search literally" do
+      for name <- ["c_sharp", "cxsharp", "100%", "1000", "back\\slash", "backslash"], do: insert(:tag, name: name)
+
+      socket = update_field(%Socket{}, form(%Post{tags: []}, ""))
+
+      search = fn query ->
+        {:noreply, socket} = HasMany.handle_event("search", %{"query" => query, "id" => "change_tags"}, socket)
+        option_labels(socket)
+      end
+
+      assert search.("c_s") == ["c_sharp"]
+      assert search.("100%") == ["100%"]
+      assert search.("back\\") == ["back\\slash"]
     end
   end
 
@@ -97,10 +137,11 @@ defmodule Backpex.Integration.Fields.HasManyTest do
 
       conn
       |> visit(~p"/admin/product-short-links/#{product.id}/edit")
-      |> assert_has("#has-many-short_links input[type=checkbox][value='#{link.short_key}'][checked]")
-      |> assert_has("#has-many-short_links input[type=checkbox][value='#{other_link.short_key}']:not([checked])")
-      |> assert_has("#has-many-short_links .badge span", text: "https://docs.example.com/", exact: true)
-      |> refute_has("#has-many-short_links .badge span", text: "https://blog.example.com/")
+      |> assert_has("#has-many-short_links [role=option][data-value='#{link.short_key}'][aria-selected=true]")
+      |> assert_has("#has-many-short_links [role=option][data-value='#{other_link.short_key}'][aria-selected=false]")
+      |> assert_has("#has-many-short_links input[name='change[short_links][]'][value='#{link.short_key}']")
+      |> assert_has("#has-many-short_links [data-part=badge-label]", text: "https://docs.example.com/", exact: true)
+      |> refute_has("#has-many-short_links [data-part=badge-label]", text: "https://blog.example.com/")
     end
 
     test "selects a current item that is not among the loaded options", context do
@@ -111,6 +152,7 @@ defmodule Backpex.Integration.Fields.HasManyTest do
         label: "Short Links",
         display_field: :url,
         live_resource: Backpex.Test.ShortLinkLive,
+        server_search: true,
         query_limit: 1,
         options_query: fn query, _assigns ->
           query |> where([link], like(link.url, "https://%.example.com/")) |> order_by([link], link.url)
@@ -164,13 +206,11 @@ defmodule Backpex.Integration.Fields.HasManyTest do
 
     test "saves a changed selection", %{conn: conn, product: product, other_link: other_link} do
       {:ok, view, _html} = LiveViewTest.live(conn, ~p"/admin/product-short-links/#{product.id}/edit")
-      form = LiveViewTest.form(view, "#resource-form", change: %{short_links: ["", other_link.short_key]})
-
-      html = LiveViewTest.render_change(form, %{"_target" => ["change", "short_links"]})
-      badges = html |> LazyHTML.from_fragment() |> LazyHTML.query(".badge span")
+      html = set_combobox(view, "change[short_links]", [other_link.short_key])
+      badges = html |> LazyHTML.from_fragment() |> LazyHTML.query("#has-many-short_links [data-part=badge-label]")
       assert LazyHTML.text(badges) == "https://blog.example.com/"
 
-      LiveViewTest.render_submit(form, %{"save-type" => "save"})
+      view |> LiveViewTest.form("#resource-form") |> LiveViewTest.render_submit(%{"save-type" => "save"})
       LiveViewTest.assert_redirect(view, ~p"/admin/product-short-links")
 
       short_keys = from(link in ShortLink, where: link.product_id == ^product.id, select: link.short_key)
@@ -185,6 +225,7 @@ defmodule Backpex.Integration.Fields.HasManyTest do
        label: "Tags",
        display_field: :name,
        live_resource: Backpex.Test.TagLive,
+       server_search: true,
        query_limit: 10,
        options_query: fn query, assigns ->
          prefix = Phoenix.HTML.Form.input_value(assigns.form, :title) || ""
@@ -202,8 +243,10 @@ defmodule Backpex.Integration.Fields.HasManyTest do
     |> Phoenix.Component.to_form(as: :change)
   end
 
-  defp update_field(socket, form) do
-    {_name, field_options} = field = field()
+  defp update_field(socket, form, options \\ %{}) do
+    {name, field_options} = field()
+    field_options = Map.merge(field_options, options)
+    field = {name, field_options}
 
     assigns = %{
       type: :form,
@@ -219,12 +262,4 @@ defmodule Backpex.Integration.Fields.HasManyTest do
   end
 
   defp option_labels(socket), do: Enum.map(socket.assigns.options, fn {label, _id} -> label end)
-
-  defp search_tags(session, search) do
-    unwrap(session, fn view ->
-      view
-      |> LiveViewTest.element("#has-many-tags input[type=search]")
-      |> LiveViewTest.render_change(%{"tags_search" => search})
-    end)
-  end
 end

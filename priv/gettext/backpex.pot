@@ -28,11 +28,23 @@ msgid "%{resource} was not saved, as it no longer exists or is no longer availab
 msgstr ""
 
 #, elixir-autogen, elixir-format
+msgid "%{value} added"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "%{value} removed"
+msgstr ""
+
+#, elixir-autogen, elixir-format
 msgid "(%{count} total)"
 msgstr ""
 
 #, elixir-autogen, elixir-format
 msgid "Actions"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Add \"%{value}\""
 msgstr ""
 
 #, elixir-autogen, elixir-format
@@ -85,6 +97,10 @@ msgstr ""
 
 #, elixir-autogen, elixir-format
 msgid "Clear %{name} filter"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Clear selection"
 msgstr ""
 
 #, elixir-autogen, elixir-format
@@ -152,6 +168,10 @@ msgid "Items per page"
 msgstr ""
 
 #, elixir-autogen, elixir-format
+msgid "Loading..."
+msgstr ""
+
+#, elixir-autogen, elixir-format
 msgid "Main navigation"
 msgstr ""
 
@@ -192,7 +212,15 @@ msgid "Remove %{name}"
 msgstr ""
 
 #, elixir-autogen, elixir-format
+msgid "Remove %{value}"
+msgstr ""
+
+#, elixir-autogen, elixir-format
 msgid "remove the files that can't be uploaded"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Results: %{number}"
 msgstr ""
 
 #, elixir-autogen, elixir-format
@@ -213,6 +241,10 @@ msgstr ""
 
 #, elixir-autogen, elixir-format
 msgid "Select all items"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Select an option..."
 msgstr ""
 
 #, elixir-autogen, elixir-format

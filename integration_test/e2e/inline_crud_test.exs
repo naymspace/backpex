@@ -5,12 +5,16 @@ defmodule Backpex.E2E.InlineCRUDTest do
   alias Backpex.Test.User.WebLink
 
   # For each input of an InlineCRUD field: its width as a share of the field's width, its top and bottom edge, and the
-  # width of the label of its child field, the last element `aria-labelledby` names. The tests give the field a single
-  # entry.
+  # width of the label of its child field, the last label of InlineCRUD that `aria-labelledby` names. A select submits
+  # through a hidden input: what the admin sees is its control, and its trigger is the labelled element, which names
+  # its value after the labels. The tests give the field a single entry.
   @input_boxes """
   name => [...document.querySelectorAll(`[name^="change[${name}]["]:not([type=hidden])`)].map(input => {
-    const box = input.getBoundingClientRect()
-    const label = document.getElementById(input.getAttribute('aria-labelledby').split(' ').pop())
+    const select = input.closest('[data-part=root]')
+    const box = (select ? select.querySelector('[data-part=control]') : input).getBoundingClientRect()
+    const labelled = select ? select.querySelector('[data-part=trigger]') : input
+    const labelIds = labelled.getAttribute('aria-labelledby').split(' ').filter(id => id.startsWith('inline-crud-label-'))
+    const label = document.getElementById(labelIds.pop())
     return {
       share: box.width / input.closest('dd').getBoundingClientRect().width,
       top: box.top,

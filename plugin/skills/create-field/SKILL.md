@@ -19,17 +19,17 @@ You are an expert at creating fields for Backpex, a Phoenix LiveView admin panel
 | `Backpex.Fields.Textarea` | Multi-line text inputs |
 | `Backpex.Fields.Number` | Numeric values |
 | `Backpex.Fields.Boolean` | Checkboxes / toggles |
-| `Backpex.Fields.Select` | Dropdown with static options |
-| `Backpex.Fields.MultiSelect` | Multi-value dropdown |
+| `Backpex.Fields.Select` | Select with static options (no search input; `searchable_options: true` renders a combobox with one) |
+| `Backpex.Fields.MultiSelect` | Searchable select for multiple values |
 | `Backpex.Fields.Date` | Date picker |
 | `Backpex.Fields.DateTime` | Date and time picker |
 | `Backpex.Fields.Time` | Time picker |
 | `Backpex.Fields.Currency` | Formatted currency values |
 | `Backpex.Fields.URL` | URLs with link rendering |
 | `Backpex.Fields.Email` | Email addresses |
-| `Backpex.Fields.BelongsTo` | belongs_to associations |
-| `Backpex.Fields.HasMany` | has_many associations |
-| `Backpex.Fields.HasManyThrough` | has_many through associations |
+| `Backpex.Fields.BelongsTo` | belongs_to associations (no search input; `searchable_options: true` for a table that grows with the data; `server_search: true` with `query_limit: 20` loads 20 options at a time and searches them on the server, for large tables) |
+| `Backpex.Fields.HasMany` | has_many associations, searched on the server (`server_search: false` loads every option) |
+| `Backpex.Fields.HasManyThrough` | has_many through associations (`searchable_options` and `server_search` as for `BelongsTo`) |
 | `Backpex.Fields.InlineCRUD` | Inline editing of embeds_many / embeds_one / has_many |
 | `Backpex.Fields.Upload` | File uploads |
 
@@ -200,3 +200,4 @@ end
 - **Always declare `@config_schema`** before `use Backpex.Field` for custom field-specific options
 - **Use `Layout.field_container`** and `Layout.input_label`  in `render_form/1` for consistent form layout
 - **Use `BackpexForm.input`** for standard input rendering with error handling
+- **Use the components of `Backpex.HTML.Combobox`** for a select with multiple selection or custom option markup: `select` for a short list, `combobox` for a long one (search input, also on the server with `on_search`), `tags_input` for values the admin types; they take `field` and `options` and submit like a native select (see its module docs and the custom fields guide). In `render_index_form/1`, pass `on_activate` so each row renders no popup until it is first opened (see the index edit guide)
