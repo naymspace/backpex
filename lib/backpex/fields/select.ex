@@ -37,6 +37,9 @@ defmodule Backpex.Fields.Select do
   selected, and a field with a `prompt` has a button that clears the selection. Without a `prompt` the select has no
   empty state, like a native select: it selects its first option while the item has no value.
 
+  On the index view, each row renders the select without its popup and options until the admin first opens it, so an
+  index with many rows stays small, see `on_activate` in `Backpex.HTML.Combobox`.
+
   An option with an empty value (`nil` or `""`) names the empty state: the index and the show view display its label
   for an item without a value, and the form uses it as the `prompt` unless one is set.
 
@@ -120,6 +123,7 @@ defmodule Backpex.Fields.Select do
     assigns =
       assigns
       |> assign(:options, options)
+      |> assign_activation()
       |> Backpex.Field.assign_index_form()
       |> assign_prompt(assigns.field_options, empty_label)
 
@@ -134,6 +138,8 @@ defmodule Backpex.Fields.Select do
           placeholder={@prompt}
           clearable={@prompt != nil}
           search={@field_options[:searchable_options] == true}
+          on_activate={@on_activate}
+          phx-target={@target}
           size="sm"
           class="min-w-max"
           input_class={[
@@ -153,6 +159,20 @@ defmodule Backpex.Fields.Select do
 
   @impl Backpex.Field
   def index_editable_change({name, _field_options}, value, _assigns), do: %{name => value}
+
+  # The index form of a row renders the select without its popup until the admin opens it. Rendered outside of the
+  # field component, e.g. by a test, there is no component to activate, so it renders the select in full.
+  defp assign_activation(assigns) do
+    target = Map.get(assigns, :myself)
+    activated = Map.get(assigns, :activated, false)
+
+    assigns
+    |> assign(:target, target)
+    |> assign(:on_activate, if(target && not activated, do: "activate"))
+  end
+
+  @impl Phoenix.LiveComponent
+  def handle_event("activate", _params, socket), do: {:noreply, assign(socket, :activated, true)}
 
   # Like a native select, a select without a prompt has no empty state: without a value it selects its first option.
   defp selected_value(value, options, nil = _prompt) when value in [nil, ""] do

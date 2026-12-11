@@ -76,6 +76,43 @@ def index_editable_change({name, _field_options}, value, _assigns), do: %{name =
 
 Index forms that send their own event to the field component with `phx-target={@myself}` and save it with `Backpex.Field.handle_index_editable/3` keep working. They save with the assigns of the field component, which only include the listed assigns when `:context_assigns` is a list. `Backpex.Field.handle_index_editable/3` reads the item again before it saves, so an `item_query` then receives these assigns as well: list every assign it reads.
 
+## Selects in many rows
+
+The index forms of `Backpex.Fields.Select` and `Backpex.Fields.BelongsTo` render their select without its popup and
+options until the admin first opens it in a row. A custom field that renders `Backpex.HTML.Combobox.select/1` or
+`Backpex.HTML.Combobox.combobox/1` in its index form can do the same with `on_activate`: the component pushes the event
+to the field component when it is first opened, and the field renders it without `on_activate` from then on.
+
+```elixir
+@impl Backpex.Field
+def render_index_form(assigns) do
+  assigns =
+    assigns
+    |> assign_new(:activated, fn -> false end)
+    |> Backpex.Field.assign_index_form()
+
+  ~H"""
+  <div>
+    <Backpex.HTML.Form.index_form form={@form} name={@name} item={@item} live_resource={@live_resource}>
+      <Backpex.HTML.Combobox.select
+        id={"index-form-input-#{@name}-#{@item.id}"}
+        field={@form[:value]}
+        options={@options}
+        on_activate={!@activated && "activate"}
+        phx-target={@myself}
+        size="sm"
+        disabled={@readonly}
+        aria-label={@field_options[:label]}
+      />
+    </Backpex.HTML.Form.index_form>
+  </div>
+  """
+end
+
+@impl Phoenix.LiveComponent
+def handle_event("activate", _params, socket), do: {:noreply, assign(socket, :activated, true)}
+```
+
 ## Loading data for all rows at once
 
 Backpex renders the index form of every row as its own live component. If `render_index_form/1` loads data, for

@@ -83,6 +83,9 @@ defmodule Backpex.Fields.BelongsTo do
   searches them on the server and loads further options with "Show more". The current value is shown even if it is on
   no loaded page.
 
+  On the index view, each row renders the select without its popup and options until the admin first opens it, so an
+  index with many rows stays small, see `on_activate` in `Backpex.HTML.Combobox`.
+
   ## Field-specific options
 
   See `Backpex.Field` for general field options.
@@ -291,6 +294,7 @@ defmodule Backpex.Fields.BelongsTo do
     assigns =
       assigns
       |> assign_index_form_select()
+      |> assign_activation()
       |> Backpex.Field.assign_index_form()
       |> assign_prompt(assigns.field_options)
 
@@ -306,6 +310,7 @@ defmodule Backpex.Fields.BelongsTo do
           placeholder={@prompt}
           clearable={@prompt != nil}
           search={@search}
+          on_activate={@on_activate}
           value={
             selected_value(
               if(@valid, do: @value && Map.get(@value, @related_key), else: @form[:value].value),
@@ -323,7 +328,7 @@ defmodule Backpex.Fields.BelongsTo do
           disabled={@readonly}
           hide_errors
           live_resource={@live_resource}
-          phx-target={@search_target}
+          phx-target={@target}
           aria-label={@field_options[:label]}
         >
           <:footer :if={@show_more}>
@@ -352,6 +357,9 @@ defmodule Backpex.Fields.BelongsTo do
     |> OptionsQuery.handle_search(params, &options_opts/1)
     |> noreply()
   end
+
+  @impl Phoenix.LiveComponent
+  def handle_event("activate", _params, socket), do: {:noreply, assign(socket, :activated, true)}
 
   @impl Phoenix.LiveComponent
   def handle_event("show-more", _params, socket) do
@@ -664,6 +672,17 @@ defmodule Backpex.Fields.BelongsTo do
       end
 
     assign_local_select(assigns, options)
+  end
+
+  # The index form of a row renders the select without its popup until the admin opens it. Rendered outside of the
+  # field component, e.g. by a test, there is no component to activate, so it renders the select in full.
+  defp assign_activation(assigns) do
+    target = Map.get(assigns, :myself)
+    activated = Map.get(assigns, :activated, false)
+
+    assigns
+    |> assign(:target, target)
+    |> assign(:on_activate, if(target && not activated, do: "activate"))
   end
 
   defp assign_search_select(assigns) do

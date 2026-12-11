@@ -177,6 +177,56 @@ defmodule Backpex.E2E.SelectFieldsTest do
     end
   end
 
+  # Each row of the index view renders its select without the popup until the admin opens it.
+  describe "index forms" do
+    test "render the popup of a row once it is opened with the mouse or the keyboard", %{conn: conn} do
+      samples = for select <- [:one, :three, :one], do: insert(:sample, select: select)
+      [first, second, third] = for sample <- samples, do: "index-form-input-select-#{sample.id}"
+
+      conn
+      |> visit(~p"/admin/index-edit-samples")
+      |> assert_has("body .phx-connected")
+      |> assert_has("##{first} [data-part=value-label]", text: "One", exact: true)
+      |> refute_has("[data-part=popup]")
+      |> open(first)
+      |> assert_has(options(first), count: 3)
+      |> assert_has("#{option(first, "one")}[data-active]")
+      |> press(trigger(first), "Escape")
+      |> refute_has("##{second}-popup")
+      # The arrow keys open the popup like the click, and the focus stays on the trigger of the select.
+      |> press(trigger(second), "ArrowDown")
+      |> assert_has("#{trigger(second)}[aria-expanded=true]")
+      |> assert_has("#{option(second, "three")}[data-active]")
+      |> assert_has("#{trigger(second)}:focus")
+      |> press(trigger(second), "Escape")
+      # A letter typed before the popup is there jumps to the option it starts.
+      |> press(trigger(third), "t")
+      |> assert_has("#{trigger(third)}[aria-expanded=true]")
+      |> assert_has("#{option(third, "two")}[data-active]")
+      |> press(trigger(third), "Enter")
+      |> assert_has("##{third} [data-part=value-label]", text: "Two", exact: true)
+      |> evaluate("new Promise((resolve) => setTimeout(resolve, 200))")
+      |> tap(fn _conn -> assert Repo.get!(Sample, Enum.at(samples, 2).id).select == :two end)
+    end
+
+    test "put a letter typed before the popup is there into the search input", %{conn: conn} do
+      post = insert(:post, user: insert(:user, first_name: "Carl"))
+      for name <- ~w(Anna Bert), do: insert(:user, first_name: name)
+      id = "index-form-input-user-#{post.id}"
+
+      conn
+      |> visit(~p"/admin/post-relation-options")
+      |> assert_has("body .phx-connected")
+      |> refute_has("##{id}-popup")
+      |> press(trigger(id), "b")
+      |> assert_has("#{trigger(id)}[aria-expanded=true]")
+      |> assert_has("#{search(id)}:focus")
+      |> evaluate("document.getElementById('#{id}-search').value", &assert(&1 == "b"))
+      |> assert_has(options(id), count: 1)
+      |> assert_has(options(id), text: "Bert")
+    end
+  end
+
   describe "long option labels" do
     @long_label String.duplicate("A category with a very long name ", 6)
     @long_word String.duplicate("Categoryname", 12)

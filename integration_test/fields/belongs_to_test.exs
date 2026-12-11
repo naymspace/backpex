@@ -242,6 +242,9 @@ defmodule Backpex.Integration.Fields.BelongsToTest do
       session =
         conn
         |> visit(~p"/admin/post-relation-options")
+        |> assert_has("#{combobox} [data-part=value-label]", text: "Carl", exact: true)
+        |> refute_has("#{combobox} [role=option]")
+        |> activate(combobox)
         |> assert_has("#{combobox} [role=option]", count: 2)
         |> assert_has("#{combobox} [role=option][data-value='#{anna.id}']")
         |> assert_has("#{combobox} [data-part=value-label]", text: "Carl", exact: true)
@@ -399,6 +402,14 @@ defmodule Backpex.Integration.Fields.BelongsToTest do
 
       assert length(socket.assigns.options) == 3
     end
+  end
+
+  # A row's combobox renders its popup once the admin opens it.
+  defp activate(session, combobox) do
+    unwrap(
+      session,
+      &(&1 |> element(combobox) |> render_hook("activate", %{"id" => String.trim_leading(combobox, "#")}))
+    )
   end
 
   # The combobox pushes the text of its search input to the field.
