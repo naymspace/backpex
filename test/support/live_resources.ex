@@ -64,8 +64,8 @@ defmodule Backpex.Test.LiveResources do
   action and resource tests.
 
   Each module implements only what `Backpex.Authorization`, `Backpex.Resource` and
-  `Backpex.ItemAction` touch: `can?/3`, `config/1` for the adapter and the primary key, `fields/0`
-  and `pubsub/0`. Tests that need the PubSub broadcasts have to start
+  `Backpex.ItemAction` touch: `can?/3`, `config/1` for the adapter and the primary key, `fields/0`,
+  `pubsub/0` and `broadcast_topics/1`. Tests that need the PubSub broadcasts have to start
   `{Phoenix.PubSub, name: #{inspect(__MODULE__)}.pubsub_server()}` themselves.
   """
 
@@ -88,6 +88,7 @@ defmodule Backpex.Test.LiveResources do
     def fields, do: []
     def can?(_assigns, _action, _item), do: true
     def pubsub, do: [server: PubSub, topic: "backpex_test"]
+    def broadcast_topics(_item), do: ["backpex_test"]
   end
 
   defmodule DenyAll do
@@ -97,6 +98,7 @@ defmodule Backpex.Test.LiveResources do
     def fields, do: []
     def can?(_assigns, _action, _item), do: false
     def pubsub, do: [server: PubSub, topic: "backpex_test"]
+    def broadcast_topics(_item), do: ["backpex_test"]
   end
 
   defmodule NoAdmins do
@@ -107,6 +109,7 @@ defmodule Backpex.Test.LiveResources do
     def can?(_assigns, _action, %{role: :admin} = _item), do: false
     def can?(_assigns, _action, _item), do: true
     def pubsub, do: [server: PubSub, topic: "backpex_test"]
+    def broadcast_topics(_item), do: ["backpex_test"]
   end
 
   defmodule KeyAware do
@@ -119,6 +122,7 @@ defmodule Backpex.Test.LiveResources do
     def can?(_assigns, :new, nil), do: false
     def can?(_assigns, _action, _item), do: true
     def pubsub, do: [server: PubSub, topic: "backpex_test"]
+    def broadcast_topics(_item), do: ["backpex_test"]
   end
 
   defmodule OnlyCustomKey do
@@ -129,6 +133,7 @@ defmodule Backpex.Test.LiveResources do
     def can?(_assigns, :custom_key, _item), do: true
     def can?(_assigns, _action, _item), do: false
     def pubsub, do: [server: PubSub, topic: "backpex_test"]
+    def broadcast_topics(_item), do: ["backpex_test"]
   end
 
   defmodule ReturnsAssigned do
@@ -138,6 +143,7 @@ defmodule Backpex.Test.LiveResources do
     def fields, do: []
     def can?(assigns, _action, _item), do: assigns.can_result
     def pubsub, do: [server: PubSub, topic: "backpex_test"]
+    def broadcast_topics(_item), do: ["backpex_test"]
   end
 
   defmodule Recording do
@@ -153,5 +159,27 @@ defmodule Backpex.Test.LiveResources do
     end
 
     def pubsub, do: [server: PubSub, topic: "backpex_test"]
+    def broadcast_topics(_item), do: ["backpex_test"]
+  end
+
+  defmodule TenantScoped do
+    @moduledoc """
+    Authorizes everything and broadcasts an item on the topic of its `:tenant`, `"tenant:<tenant>"`, or on those of its
+    `:tenants`, instead of the default topic. It is its own adapter: an update applies the attrs, so an update can move an item to another tenant.
+    """
+    def config(:adapter), do: __MODULE__
+    def config(:primary_key), do: :id
+    def fields, do: []
+    def can?(_assigns, _action, _item), do: true
+    def pubsub, do: [server: PubSub, topic: "backpex_test"]
+    def broadcast_topics(%{tenants: tenants}), do: Enum.map(tenants, &"tenant:#{&1}")
+    def broadcast_topics(%{tenant: tenant}), do: ["tenant:#{tenant}"]
+
+    defdelegate change(item, attrs, fields, assigns, live_resource, opts), to: StubAdapter
+    defdelegate insert(change, live_resource), to: StubAdapter
+    defdelegate delete_all(items, live_resource), to: StubAdapter
+    defdelegate update_all(items, updates, live_resource), to: StubAdapter
+
+    def update({:changeset, item, attrs}, _live_resource), do: {:ok, Map.merge(item, attrs)}
   end
 end

@@ -1,6 +1,8 @@
 defmodule Backpex.Integration.Index.FiltersTest do
   use Backpex.ConnCase, async: true
 
+  import Phoenix.LiveViewTest
+
   # Posts have a `published` filter with the default `["published"]`. Visiting `/admin/posts` without filter params
   # redirects to the URL with this default. The likes and created at range filters both label their inputs "From" and
   # "To", so the likes inputs are targeted by name.
@@ -67,16 +69,19 @@ defmodule Backpex.Integration.Index.FiltersTest do
       conn
       |> visit(~p"/admin/posts")
       |> assert_has("table tbody tr", count: 2)
-      |> select("Select category ...", option: category.name)
+      |> assert_has("#filter-form_category_id [data-part=placeholder]", text: "Select category ...", exact: true)
+      |> assert_has("#filter-form_category_id [role=option][data-value='#{category.id}']", text: category.name)
+      |> set_combobox("filters[category_id]", category.id)
+      |> assert_has("#filter-form_category_id [data-part=value-label]", text: category.name, exact: true)
       |> assert_has("table tbody tr", count: 1)
       |> assert_has("td", text: "Tech Post")
       |> refute_has("td", text: "Sports Post")
     end
 
-    test "derives the select id from the id of the filter form", %{conn: conn} do
+    test "derives the id of the combobox from the id of the filter form", %{conn: conn} do
       conn
       |> visit(~p"/admin/posts")
-      |> assert_has("select#filter-form_category_id")
+      |> assert_has("#filter-form_category_id[phx-hook=BackpexCombobox]:not([data-multiple])")
     end
   end
 
@@ -114,7 +119,12 @@ defmodule Backpex.Integration.Index.FiltersTest do
       conn
       |> visit(~p"/admin/posts")
       |> assert_has("table tbody tr", count: 3)
-      |> check("#{alice.first_name} #{alice.last_name}")
+      |> assert_has("#filter-form_user_id[data-multiple] [role=option][data-value='#{alice.id}']",
+        text: "#{alice.first_name} #{alice.last_name}"
+      )
+      |> set_combobox("filters[user_id]", [alice.id])
+      |> assert_has("#filter-form_user_id [data-part=value-count]", text: "1 selected", exact: true)
+      |> assert_has("#filter-form_user_id [role=option][aria-selected=true]", text: "Alice Smith", exact: true)
       |> assert_has("table tbody tr", count: 1)
       |> assert_has("td", text: "Alice Post")
       |> refute_has("td", text: "Bob Post")
@@ -223,6 +233,17 @@ defmodule Backpex.Integration.Index.FiltersTest do
       |> assert_has("td", text: "Average Post")
       |> refute_has("td", text: "Popular Post")
       |> refute_has("td", text: "Zero Post")
+    end
+
+    test "apply the dates of the selected preset", %{conn: conn} do
+      insert(:post, title: "Old Post", inserted_at: ~N[2020-01-01 00:00:00])
+
+      conn
+      |> visit(~p"/admin/posts")
+      |> assert_has("table tbody tr", count: 4)
+      |> click_button("Last 7 Days")
+      |> assert_has("table tbody tr", count: 3)
+      |> refute_has("td", text: "Old Post")
     end
   end
 
@@ -339,6 +360,56 @@ defmodule Backpex.Integration.Index.FiltersTest do
     end
   end
 
+  # LiveView sends an `_unused_<name>` param next to the param of every input the admin has not used yet, and
+  # `inputs_for` a `_persistent_id` with the map of a range filter. PhoenixTest and `form/3` leave the first out, so
+  # these events carry both like the browser sends them.
+  describe "the params LiveView adds to the filter form" do
+    test "are neither patched into the URL nor persisted by a filter change", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/admin/posts?#{%{"filters" => %{"published" => ["published"]}}}")
+
+      render_change(view, "change-filter", %{
+        "filters" => %{
+          "category_id" => "",
+          "_unused_category_id" => "",
+          "published" => ["published"],
+          "_unused_published" => [""],
+          "likes" => %{"_persistent_id" => "0", "start" => "100", "end" => "", "_unused_end" => ""}
+        }
+      })
+
+      filters = %{"published" => ["published"], "likes" => %{"start" => "100", "end" => ""}}
+      event = Backpex.Preferences.LiveView.event_name()
+      key = Backpex.Preferences.Keys.filters(Backpex.Test.PostLive)
+
+      assert view |> assert_patch() |> filter_params() == filters
+      assert_push_event(view, ^event, %{key: ^key, value: ^filters})
+    end
+
+    test "are dropped from the URL by a preset and by clearing a filter", %{conn: conn} do
+      likes = %{"start" => "100", "end" => ""}
+
+      filters = %{
+        "published" => ["published"],
+        "_unused_published" => [""],
+        "likes" => Map.merge(likes, %{"_persistent_id" => "0", "_unused_end" => ""})
+      }
+
+      changes = [
+        {"filter-preset-selected", %{"field" => "likes", "preset-index" => "0"},
+         %{"likes" => likes, "published" => ["published"]}},
+        {"clear-filter", %{"field" => "published"}, %{"likes" => likes}}
+      ]
+
+      for {event, params, changed_filters} <- changes do
+        {:ok, view, _html} = live(conn, ~p"/admin/posts?#{%{"filters" => filters}}")
+
+        render_click(view, event, params)
+
+        assert view |> assert_patch() |> filter_params() == changed_filters
+      end
+    end
+  end
+
   describe "confirmed item actions" do
     test "keep a cleared default filter cleared", %{conn: conn} do
       # Posts without tags, so the posts_tags foreign key does not prevent the delete.
@@ -401,5 +472,9 @@ defmodule Backpex.Integration.Index.FiltersTest do
       |> visit(~p"/admin/products")
       |> refute_has("button[aria-label='Clear QTY filter']")
     end
+  end
+
+  defp filter_params(path) do
+    path |> URI.parse() |> Map.fetch!(:query) |> Plug.Conn.Query.decode() |> Map.get("filters", %{})
   end
 end

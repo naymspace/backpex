@@ -10,6 +10,10 @@ defmodule Backpex.ItemActions.Delete do
   require Backpex
   require Logger
 
+  # Reads no options of its own, so any other key in its map is a typo.
+  @impl Backpex.ItemAction
+  def config_schema, do: []
+
   @impl Backpex.ItemAction
   def icon(assigns, _item) do
     ~H"""
@@ -128,7 +132,8 @@ defmodule Backpex.ItemActions.Delete do
     )
   end
 
-  defp error_message(assigns, %Postgrex.Error{postgres: %{code: :foreign_key_violation}}, [_item] = items) do
+  # `Postgrex.Error` is matched as a map, so Backpex compiles in an app without the optional `postgrex`.
+  defp error_message(assigns, %{__struct__: Postgrex.Error, postgres: %{code: :foreign_key_violation}}, [_item] = items) do
     "#{error_message(assigns, :error, items)} #{Backpex.__("The item is used elsewhere.", assigns.live_resource)}"
   end
 
@@ -136,7 +141,7 @@ defmodule Backpex.ItemActions.Delete do
     "#{error_message(assigns, :error, items)} #{Backpex.__("The item is used elsewhere.", assigns.live_resource)}"
   end
 
-  defp error_message(assigns, %Postgrex.Error{postgres: %{code: :foreign_key_violation}}, items) do
+  defp error_message(assigns, %{__struct__: Postgrex.Error, postgres: %{code: :foreign_key_violation}}, items) do
     "#{error_message(assigns, :error, items)} #{Backpex.__("The items are used elsewhere.", assigns.live_resource)}"
   end
 

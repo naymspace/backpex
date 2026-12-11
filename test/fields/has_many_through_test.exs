@@ -227,6 +227,51 @@ defmodule Backpex.Fields.HasManyThroughTest do
 
       assert rows(html) == [{"Alpha", false}, {"Zulu", false}]
     end
+
+    # Without the id of its pivot record, saving the form would insert the relation again instead of updating it.
+    test "renders the hidden inputs of each pivot row" do
+      pivots = [
+        loaded_pivot(%Pivot{id: 11, child_id: 1, note: "first"}),
+        loaded_pivot(%Pivot{id: 12, child_id: 2, note: "second"}),
+        %Pivot{child_id: 3, note: "new"}
+      ]
+
+      changeset =
+        %Parent{id: 1, pivots: pivots}
+        |> Ecto.put_meta(state: :loaded)
+        |> Changeset.change()
+
+      html = render_form(changeset)
+
+      # The third row is new and has no id yet.
+      assert hidden_inputs(html) == [
+               ~s(<input id="parent_pivots_0_id" name="parent[pivots][0][id]" type="hidden" value="11">),
+               ~s(<input id="parent_pivots_1_id" name="parent[pivots][1][id]" type="hidden" value="12">)
+             ]
+    end
+  end
+
+  # A table wider than the page scrolls sideways, and only an element that takes focus lets a keyboard scroll it.
+  describe "the scroll region of the table" do
+    test "takes focus in the form when the field is readonly, as the table has no buttons" do
+      changeset = changeset(%Parent{}, [%{child_id: 1, note: "valid"}])
+
+      wrapper = changeset |> render_form([], readonly: true) |> table_wrapper()
+
+      assert LazyHTML.attribute(wrapper, "tabindex") == ["0"]
+      assert LazyHTML.attribute(wrapper, "role") == ["region"]
+      assert LazyHTML.attribute(wrapper, "aria-labelledby") == ["has-many-through-label-children"]
+    end
+
+    test "leaves focus to the buttons of the table in the form when the field is editable" do
+      changeset = changeset(%Parent{}, [%{child_id: 1, note: "valid"}])
+
+      wrapper = changeset |> render_form() |> table_wrapper()
+
+      assert Enum.count(wrapper) == 1
+      assert LazyHTML.attribute(wrapper, "tabindex") == []
+      assert LazyHTML.attribute(wrapper, "role") == []
+    end
   end
 
   describe "a child whose key differs from the key of the pivot" do
@@ -245,10 +290,25 @@ defmodule Backpex.Fields.HasManyThroughTest do
       assert rows(html) == [{"Dune", false}, {"Emma", false}]
 
       for index <- 0..1 do
-        options = html |> LazyHTML.from_fragment() |> LazyHTML.query("#edit-relational-modal-#{index} select option")
+        options = html |> LazyHTML.from_fragment() |> LazyHTML.query("#edit-relational-modal-#{index} [role=option]")
 
-        assert LazyHTML.attribute(options, "value") == ["", "isbn-1", "isbn-2"]
+        assert LazyHTML.attribute(options, "data-value") == ["isbn-1", "isbn-2"]
       end
+    end
+
+    test "render_form/1 renders the select of the child as a combobox with a prompt", %{library: library} do
+      document = library |> Changeset.change() |> render_books_form() |> LazyHTML.from_fragment()
+      combobox = "#edit-relational-modal-0 [phx-hook=BackpexCombobox]"
+
+      assert document |> LazyHTML.query(combobox) |> Enum.count() == 1
+      assert document |> LazyHTML.query("#{combobox} [data-part=placeholder]") |> LazyHTML.text() =~ "Choose Book ..."
+
+      assert document |> LazyHTML.query("#{combobox} input[data-part=anchor]") |> LazyHTML.attribute("value") == [
+               "isbn-1"
+             ]
+
+      assert document |> LazyHTML.query("#{combobox} [data-part=value-label]") |> LazyHTML.text() == "Dune"
+      assert document |> LazyHTML.query("#{combobox} input[data-part=search]") |> Enum.empty?()
     end
 
     test "render_form/1 keeps the other relations after a saved relation was detached", %{library: library} do
@@ -311,7 +371,7 @@ defmodule Backpex.Fields.HasManyThroughTest do
 
   defp loaded_pivot(pivot), do: Ecto.put_meta(pivot, state: :loaded)
 
-  defp render_form(changeset, field_options \\ []) do
+  defp render_form(changeset, field_options \\ [], assigns \\ []) do
     field_options =
       Map.merge(
         %{
@@ -335,9 +395,18 @@ defmodule Backpex.Fields.HasManyThroughTest do
       live_resource: ParentLive,
       live_action: :edit,
       hide_label: false,
-      readonly: false,
+      readonly: Keyword.get(assigns, :readonly, false),
       type: :form
     )
+  end
+
+  defp table_wrapper(html) do
+    html |> LazyHTML.from_fragment() |> LazyHTML.query("div:has(> table)")
+  end
+
+  # Returns the hidden inputs as they are written in the HTML.
+  defp hidden_inputs(html) do
+    ~r/<input[^>]*type="hidden"[^>]*>/ |> Regex.scan(html) |> List.flatten()
   end
 
   # Returns the child name of each table row and whether the row shows the error icon.

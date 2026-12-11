@@ -22,15 +22,15 @@
     "gettext": "mix gettext.extract --merge"
   },
   "devDependencies": {
-    "@sentry/browser": "11.10.0",
-    "playwright": "1.64.1",
-    "postcss": "8.5.32",
+    "@sentry/browser": "11.19.0",
+    "playwright": "1.65.1",
+    "postcss": "8.5.34",
     "standard": "17.1.2",
-    "stylelint": "18.0.0",
-    "stylelint-config-standard": "41.0.0",
+    "stylelint": "18.1.0",
+    "stylelint-config-standard": "41.1.0",
     "topbar": "3.0.1"
   },
   "dependencies": {
-    "daisyui": "5.7.50"
+    "daisyui": "5.8.3"
   }
 }

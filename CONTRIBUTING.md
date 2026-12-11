@@ -229,6 +229,18 @@ bun run e2e:assets
 mix test --only e2e
 ```
 
+They run in Chromium. CI runs them in Firefox and WebKit as well; to do the same, install the browser and name it in `PW_BROWSER`:
+
+```bash
+bun x playwright install firefox webkit
+```
+
+```bash
+PW_BROWSER=webkit mix test --only e2e
+```
+
+On macOS, WebKit moves the focus with Tab only between text fields, like Safari by default. Browser tests that move the focus press `tab_key()` of `Backpex.E2ECase`, which is Alt+Tab there and Tab everywhere else.
+
 CI merges the coverage of all tests and fails if it drops below the threshold in `mix.exs`. To see the same report on your machine, export the coverage of both runs and merge it:
 
 ```bash
@@ -254,7 +266,7 @@ bun run lint:standard
 mix assets.build
 ```
 
-`mix assets.build` compiles the hooks to `priv/static/js`, which is committed and published with the package. CI fails if it is out of date (`mix assets.check`). The browser tests in `integration_test/e2e` bundle `assets/js` themselves, so run `bun run e2e:assets` again before them.
+`mix assets.build` compiles the hooks to `priv/static/js`, which is committed and published with the package. CI fails if it is out of date (`mix assets.check`). Its script, `scripts/build_assets.exs`, ends each bundle with the license files of the third-party packages it includes, found through esbuild's metafile, so a new dependency of the hooks needs no manual notice; the build fails if a bundled package ships no license file. The browser tests in `integration_test/e2e` bundle `assets/js` themselves, so run `bun run e2e:assets` again before them.
 
 #### Dockerfile
 

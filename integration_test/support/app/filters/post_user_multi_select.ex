@@ -14,6 +14,9 @@ defmodule Backpex.Test.Filters.PostUserMultiSelect do
   def prompt, do: "Select users ..."
 
   @impl Select
+  def searchable, do: true
+
+  @impl Select
   def options(_assigns) do
     query =
       from p in Post,

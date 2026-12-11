@@ -138,9 +138,7 @@ defmodule Backpex.Adapters.Ecto do
   def apply_search(query, _schema, nil, {"", _searchable_fields}), do: query
 
   def apply_search(query, _schema, nil, {search_string, searchable_fields}) do
-    search_string = "%#{search_string}%"
-
-    conditions = search_conditions(searchable_fields, search_string)
+    conditions = search_conditions(searchable_fields, search_pattern(search_string))
     where(query, ^conditions)
   end
 
@@ -177,6 +175,13 @@ defmodule Backpex.Adapters.Ecto do
     schema_name = Map.get(field_options, :custom_alias, name_by_schema(queryable))
 
     dynamic(^field_options.module.search_condition(schema_name, field_name, search_string))
+  end
+
+  @doc false
+  # Turns the search of an admin into a `LIKE` pattern that matches values containing it. PostgreSQL's default escape
+  # character is the backslash, so escaping `\`, `%` and `_` with it makes `LIKE` and `ILIKE` match them literally.
+  def search_pattern(search) do
+    "%" <> String.replace(search, ["\\", "%", "_"], &("\\" <> &1)) <> "%"
   end
 
   @doc """

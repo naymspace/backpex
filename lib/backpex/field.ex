@@ -55,11 +55,11 @@ defmodule Backpex.Field do
       type: {:or, [{:in, [:top, :center, :bottom]}, {:fun, 1}]}
     ],
     searchable: [
-      doc: "Define wether this field should be searchable on the index view.",
+      doc: "Define whether this field should be searchable on the index view.",
       type: :boolean
     ],
     orderable: [
-      doc: "Define wether this field should be orderable on the index view.",
+      doc: "Define whether this field should be orderable on the index view.",
       type: :boolean
     ],
     order_nulls: [
@@ -87,7 +87,7 @@ defmodule Backpex.Field do
     ],
     index_editable: [
       doc: """
-      Define wether this field should be editable on the index view. Also see the
+      Define whether this field should be editable on the index view. Also see the
       [index edit](/guides/authorization/index-edit.md) guide.
       """,
       type: {:or, [:boolean, {:fun, 1}]}
@@ -255,6 +255,9 @@ defmodule Backpex.Field do
   @doc """
   Defines the search condition. Defaults to an ilike condition with text comparison. The function has to return a query wrapped into a `Ecto.Query.dynamic/2` which is then passed into a `Ecto.Query.where/3`.
 
+  `search_string` is a ready `LIKE` pattern: the search of the admin, with `\\`, `%` and `_` escaped by a backslash
+  and wrapped in `%`. Pass it to `like` or `ilike` as it is, so these characters match literally.
+
   ## Example
 
   Imagine the underlying database type of the field is an integer. Before text comparison in an ilike condition you have to cast the integer to text.
@@ -409,6 +412,8 @@ defmodule Backpex.Field do
             """
         end
       end
+
+      defoverridable validate_config!: 2
     end
   end
 
@@ -681,6 +686,17 @@ defmodule Backpex.Field do
     default
   end
 
+  @doc false
+  # The attributes that name a form control that takes no `<label for>`, e.g. a combobox: the ids of its label
+  # elements, or the label as text when the form renders no label for the field.
+  def label_attrs(assigns, label_id) do
+    case assigns do
+      %{aria_labelledby: ids} when is_binary(ids) -> %{"aria-labelledby": ids}
+      %{hide_label: true} -> %{"aria-label": assigns.field_options[:label]}
+      _assigns -> %{"aria-labelledby": label_id}
+    end
+  end
+
   @doc """
   Returns a map of types from a list of fields used for the Ecto changeset.
   """
@@ -716,21 +732,32 @@ defmodule Backpex.Field do
   field component. With a list of `:context_assigns`, these only include the listed assigns, see the
   `:context_assigns` option of `Backpex.LiveResource`.
 
-  The change is not saved if the field is not index editable or readonly, if the user may not edit the item, or while
-  a resource action is open, as the adapter would use the changeset of the resource action. The value is then kept in
-  the form and marked as invalid.
+  The item is read again with `Backpex.Resource.get/4` before it is saved, so the checks, the changeset and the hooks
+  see its current values instead of the ones that were rendered. The `item_query` of the adapter config therefore
+  receives the assigns of the field component as well.
+
+  The change is not saved if the field is not index editable or readonly, if the item is gone or has left the scope of
+  the `item_query`, if the user may not edit the item, or while a resource action is open, as the adapter would use the
+  changeset of the resource action. The value is then kept in the form and marked as invalid.
   """
   def handle_index_editable(socket, value, change) do
-    %{assigns: %{field_options: field_options, item: item, live_resource: live_resource} = assigns} = socket
+    %{assigns: %{item: rendered_item, fields: fields, live_resource: live_resource}} = socket
 
     # A component rendered outside of a LiveResource, e.g. by `Backpex.HTML.Resource.resource_index_table/1` in a
-    # LiveView of your own, may have no `:live_action`. `Backpex.Resource.update/6` enforces `:edit` as well, but would
-    # raise.
-    if Map.get(assigns, :live_action, :index) == :index && index_editable_enabled?(field_options, assigns) &&
-         !readonly?(field_options, assigns) && Backpex.Authorization.can?(live_resource, assigns, :edit, item) do
+    # LiveView of your own, may have no `:live_action`. The item that was rendered may have changed since. It is read
+    # again, as the index view does for its own inline edits, so the checks and the changeset see its current values.
+    with true <- Map.get(socket.assigns, :live_action, :index) == :index,
+         primary_value = Backpex.LiveResource.primary_value(rendered_item, live_resource),
+         {:ok, %{} = item} <- Backpex.Resource.get(primary_value, fields, socket.assigns, live_resource),
+         socket = assign(socket, :item, item),
+         %{field_options: field_options} = assigns = socket.assigns,
+         true <- index_editable_enabled?(field_options, assigns) not in [false, nil],
+         true <- !readonly?(field_options, assigns),
+         # `Backpex.Resource.update/6` enforces `:edit` as well, but would raise.
+         true <- Backpex.Authorization.can?(live_resource, assigns, :edit, item) do
       save_index_editable(socket, value, change)
     else
-      {:noreply, assign_index_editable_result(socket, value, false)}
+      _not_saved -> {:noreply, assign_index_editable_result(socket, value, false)}
     end
   end
 

@@ -143,7 +143,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -288,13 +288,173 @@ jobs:
           path: tmp/e2e/traces/
           retention-days: 7
 
+  test-e2e-browsers:
+    # The browser tests in the other engines. `test-integration` runs them in Chromium with coverage.
+    name: "Browser tests in ${{ matrix.browser }} (backpex)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    services:
+      postgres:
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DB_HOSTNAME: localhost
+      DB_PORT: 5432
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      PW_BROWSER: ${{ matrix.browser }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set runner image
+        run: echo "RUNNER_IMAGE=$ImageOS" >> "$GITHUB_ENV"
+
+      - name: Set Playwright version
+        run: echo "PLAYWRIGHT_VERSION=$(jq -r .devDependencies.playwright package.json)" >> "$GITHUB_ENV"
+
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+
+      - name: Setup bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+
+      - name: Setup node
+        # Playwright runs its CLI with node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - name: Restore the deps and _build cache
+        # The cache of `test-integration`, which saves it
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: restore-cache
+        env:
+          TOOL_VERSIONS_HASH: ${{ hashFiles('.tool-versions') }}
+          MIX_LOCK_HASH: ${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock')) }}
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-${{ env.RUNNER_IMAGE }}-${{ env.TOOL_VERSIONS_HASH }}-build-deps-integration-mixlockhash-${{ env.MIX_LOCK_HASH }}
+          restore-keys: ${{ runner.os }}-${{ env.RUNNER_IMAGE }}-${{ env.TOOL_VERSIONS_HASH }}-build-deps-integration-
+
+      - name: Install dependencies
+        if: steps.restore-cache.outputs.cache-hit != 'true'
+        run: mix deps.get
+
+      - name: Compile dependencies
+        if: steps.restore-cache.outputs.cache-hit != 'true'
+        run: MIX_ENV=test mix deps.compile
+
+      - name: Restore bun install cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-store-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-store-
+
+      - name: Cache Playwright browser
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-${{ env.RUNNER_IMAGE }}-playwright-${{ matrix.browser }}-${{ env.PLAYWRIGHT_VERSION }}
+
+      - name: Install node dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Set the week of the system library cache
+        # A new cache every week picks up the packages Ubuntu has updated since.
+        run: echo "APT_CACHE_WEEK=$(date -u +%G-%V)" >> "$GITHUB_ENV"
+
+      - name: Restore the system libraries of the browser
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: apt-cache
+        with:
+          path: ~/apt-archives
+          key: ${{ runner.os }}-${{ env.RUNNER_IMAGE }}-apt-${{ matrix.browser }}-${{ env.PLAYWRIGHT_VERSION }}-${{ env.APT_CACHE_WEEK }}
+          restore-keys: ${{ runner.os }}-${{ env.RUNNER_IMAGE }}-apt-${{ matrix.browser }}-${{ env.PLAYWRIGHT_VERSION }}-
+
+      - name: Install the system libraries of the browser
+        # Unlike Chromium's, they are not part of the runner image, so this runs with a cached browser as well. The
+        # download of the packages from the Ubuntu mirror (about 190 for WebKit) sometimes took more than 5 minutes
+        # instead of less than one, so apt gets the packages of the cache and downloads only those it lacks.
+        run: |
+          mkdir -p ~/apt-archives
+          find ~/apt-archives -name '*.deb' -exec sudo cp -t /var/cache/apt/archives {} +
+          bun x playwright install-deps ${{ matrix.browser }}
+
+      - name: Collect the system libraries of the browser for the cache
+        # Only `develop` saves the cache, which every pull request and the merge queue can restore. `autoclean` removes
+        # the packages of the restored cache that Ubuntu has replaced.
+        if: github.ref == 'refs/heads/develop' && steps.apt-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get autoclean
+          rm -f ~/apt-archives/*.deb
+          cp /var/cache/apt/archives/*.deb ~/apt-archives
+
+      - name: Save the system libraries of the browser
+        if: github.ref == 'refs/heads/develop' && steps.apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/apt-archives
+          key: ${{ steps.apt-cache.outputs.cache-primary-key }}
+
+      - name: Install Playwright browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: bun x playwright install ${{ matrix.browser }}
+
+      - name: Build the assets of the browser tests
+        run: bun run e2e:assets
+
+      - name: Run browser tests
+        # A failed test runs again with traces for the artifact, but the step fails anyway, so a flaky test shows up.
+        run: |
+          mix test --only e2e || {
+            status=$?
+            if [[ $status = 2 ]]; then PW_TRACE=true mix test --only e2e --max-cases 1 --failed || true; fi
+            exit $status
+          }
+
+      - name: Upload Playwright traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces-backpex-${{ matrix.browser }}
+          path: tmp/e2e/traces/
+          retention-days: 7
+
   publish:
-    needs: [test, test-integration, test-demo]
+    needs: [test, test-integration, test-e2e-browsers, test-demo]
     if: github.event_name == 'release'
     name: "Publish package on hex.pm"
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Hex.pm trusts this workflow file in this environment (Workload Identity), so the job needs no API key.
+    # See https://hex.pm/docs/workload-identity
     environment: hex
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
       - name: Checkout code
@@ -313,8 +473,8 @@ jobs:
           mix deps.get
 
       - name: Publish package on hex.pm
-        env:
-          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
+        # Mix exchanges the GitHub OIDC token for a short-lived Hex token. Any other Hex credential in the job
+        # (e.g. HEX_API_KEY) would take precedence, so none may be set.
         run: mix hex.publish --yes
 
   test-demo:
@@ -541,7 +701,7 @@ jobs:
 
       - name: Log in to the container registry
         if: env.PUSH_IMAGE == 'true'
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}

@@ -181,6 +181,9 @@ defmodule DemoWeb.PostLive do
         end,
         index_editable: true,
         searchable: true,
+        # Searches the authors on the server and loads 5 at a time, as an app with many users would.
+        server_search: true,
+        query_limit: 5,
         live_resource: UserLive
       },
       category: %{

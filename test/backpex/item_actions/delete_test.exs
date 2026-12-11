@@ -11,6 +11,7 @@ defmodule Backpex.ItemActions.DeleteTest do
     def config(:adapter), do: StubAdapter
     def config(:primary_key), do: :id
     def pubsub, do: [server: Backpex.ItemActions.DeleteTest.PubSub, topic: "delete_test"]
+    def broadcast_topics(_item), do: ["delete_test"]
 
     def translate({msg, opts}),
       do: Enum.reduce(opts, msg, fn {key, value}, acc -> String.replace(acc, "%{#{key}}", to_string(value)) end)

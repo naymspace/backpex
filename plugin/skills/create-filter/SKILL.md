@@ -16,8 +16,8 @@ When the user wants to add a filter:
 | Type | Use for | `use` module | Key callbacks |
 |------|---------|-------------|---------------|
 | Boolean | Checkbox predicates (published yes/no) | `Backpex.Filters.Boolean` | `options/1` returning `%{label, key, predicate}` maps |
-| Select | Single-value dropdown | `Backpex.Filters.Select` | `prompt/0`, `options/1` returning `{label, value}` tuples |
-| MultiSelect | Multi-value dropdown with checkboxes | `Backpex.Filters.MultiSelect` | `prompt/0`, `options/1` returning `{label, value}` tuples |
+| Select | Single-value select | `Backpex.Filters.Select` | `prompt/0`, `options/1` returning `{label, value}` tuples |
+| MultiSelect | Select for multiple values | `Backpex.Filters.MultiSelect` | `prompt/0`, `options/1` returning `{label, value}` tuples |
 | Range | Date, datetime, or number ranges | `Backpex.Filters.Range` | `type/0` returning `:date`, `:datetime`, or `:number` |
 | Custom | Anything else | `Backpex.Filter` | `query/4`, `render/1`, `render_form/1` |
 
@@ -81,6 +81,8 @@ end
 ## MultiSelect Filter
 
 Same as Select but allows multiple values. Default `query/4` does `WHERE field IN values`. Uses `prompt/0` (implement with `@impl Backpex.Filters.Select`) and `options/1` (implement with `@impl Backpex.Filters.MultiSelect`). Note: MultiSelect internally sets `@behaviour Backpex.Filters.Select` for the prompt callback.
+
+Both filters render a select without a search input. Override `searchable/0` (`@impl Backpex.Filters.Select`) to return `true` for a combobox with a search input, e.g. when the options come from a table that grows. It never depends on the number of options.
 
 ## Range Filter
 
@@ -168,6 +170,8 @@ end
 | `:label` | no | Overrides the module's `label/0` |
 | `:default` | no | Pre-selected value on initial page load |
 | `:presets` | no | Quick-select shortcuts: `[%{label: String.t(), values: (-> value)}]` |
+
+Backpex validates these keys when the index view loads; any other key in a preset raises a configuration error. Further keys of the map are passed on to the filter module, which can declare them with `config_schema/0` to have them validated strictly.
 
 ## Conventions
 

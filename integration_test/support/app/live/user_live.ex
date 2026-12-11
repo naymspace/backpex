@@ -1,8 +1,10 @@
 defmodule Backpex.Test.UserLive do
   @moduledoc """
   Users with integer primary keys. They have an `item_query` that hides soft-deleted users, an `init_order` function,
-  a `can?/3` that denies the item action `Backpex.Test.ItemActions.UserSoftDelete` for admins, two resource actions, a
-  panel, an index editable field, a HasManyThrough field with a pivot field and an InlineCRUD field of an embed.
+  a `can?/3` that denies the item action `Backpex.Test.ItemActions.UserSoftDelete` for admins and `:edit` for the user
+  named "locked", an `on_item_updated/2` that reports to the test, two resource actions, a panel, an index editable
+  field, an age field that is readonly for users with the avatar "frozen.png", a HasManyThrough field with a pivot field
+  and InlineCRUD fields of an `embeds_many` and an `embeds_one`.
   """
   use Backpex.LiveResource,
     adapter_config: [
@@ -27,7 +29,16 @@ defmodule Backpex.Test.UserLive do
 
   @impl Backpex.LiveResource
   def can?(_assigns, :user_soft_delete, item), do: item.role != :admin
+  def can?(_assigns, :edit, %{username: "locked"}), do: false
   def can?(_assigns, _action, _item), do: true
+
+  # The LiveView runs in its own process; `$callers` holds the test process that started it.
+  @impl Backpex.LiveResource
+  def on_item_updated(socket, item) do
+    for pid <- Process.get(:"$callers", []), do: send(pid, {:on_item_updated, socket.assigns[:item], item})
+
+    socket
+  end
 
   def item_query(query, _live_action, _assigns) do
     from u in query, where: is_nil(u.deleted_at)
@@ -85,7 +96,7 @@ defmodule Backpex.Test.UserLive do
         searchable: true,
         panel: :names
       },
-      age: %{module: Backpex.Fields.Number, label: "Age"},
+      age: %{module: Backpex.Fields.Number, label: "Age", readonly: &(&1.item.avatar == "frozen.png")},
       role: %{module: Backpex.Fields.Select, label: "Role", options: [Admin: "admin", User: "user"]},
       posts: %{
         module: Backpex.Fields.HasMany,
@@ -100,6 +111,7 @@ defmodule Backpex.Test.UserLive do
         display_field: :street,
         except: [:index],
         live_resource: Backpex.Test.AddressLive,
+        searchable_options: true,
         pivot_fields: [
           type: %{
             module: Backpex.Fields.Select,
@@ -108,14 +120,41 @@ defmodule Backpex.Test.UserLive do
           }
         ]
       },
+      # Also on the index, where the entries keep the table layout.
       social_links: %{
         module: Backpex.Fields.InlineCRUD,
         label: "Social links",
         type: :embed,
-        except: [:index],
         child_fields: [
           label: %{module: Backpex.Fields.Text, label: "Label"},
           url: %{module: Backpex.Fields.Text, label: "URL"}
+        ]
+      },
+      # Four child fields of different types, so the field needs more room for the table layout than `social_links`.
+      web_links: %{
+        module: Backpex.Fields.InlineCRUD,
+        label: "Web links",
+        type: :embed,
+        except: [:index],
+        child_fields: [
+          label: %{module: Backpex.Fields.Text, label: "Label"},
+          url: %{module: Backpex.Fields.Text, label: "URL"},
+          notes: %{module: Backpex.Fields.Textarea, label: "Notes"},
+          platform: %{
+            module: Backpex.Fields.Select,
+            label: "Platform",
+            options: [Website: "website", GitHub: "github", Mastodon: "mastodon"]
+          }
+        ]
+      },
+      emergency_contact: %{
+        module: Backpex.Fields.InlineCRUD,
+        label: "Emergency contact",
+        type: :embed,
+        except: [:index],
+        child_fields: [
+          name: %{module: Backpex.Fields.Text, label: "Name"},
+          phone: %{module: Backpex.Fields.Text, label: "Phone"}
         ]
       }
     ]

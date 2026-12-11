@@ -48,7 +48,7 @@ defmodule Backpex.LiveResource do
         ],
         topic: [
           doc: """
-          The topic for PubSub.
+          The topic for PubSub, which `c:broadcast_topics/1` and `c:subscription_topics/1` return by default.
 
           By default a stringified version of the live resource module name is used.
           """,
@@ -178,7 +178,8 @@ defmodule Backpex.LiveResource do
   @callback item_actions(default_actions :: list(map())) :: list()
 
   @doc """
-  A list of panels to group certain fields together.
+  A list of panels to group certain fields together: a keyword list of `name: "Label"`. A label is a string, or `nil`
+  for a panel without a headline; anything else raises a configuration error when the view loads.
   """
   @callback panels() :: list()
 
@@ -276,7 +277,8 @@ defmodule Backpex.LiveResource do
   @callback layout(assigns :: map()) :: {module(), atom()} | (map() -> Rendered.t())
 
   @doc """
-  A list of metrics shown on the index view of your resource. See the [Metrics](metrics.md) guide.
+  A list of metrics shown on the index view of your resource. See the [Metrics](metrics.md) guide and the
+  Configuration section of `Backpex.Metric` for the options of a metric.
   """
   @callback metrics() :: keyword()
 
@@ -366,6 +368,35 @@ defmodule Backpex.LiveResource do
               item :: map()
             ) ::
               binary()
+
+  @doc ~S"""
+  The PubSub topics that the events of an item go to. See the [PubSub](listen-to-pubsub-events.md) guide.
+
+  Receives the created, updated or deleted item. An update goes to the topics of the item before and after the update, so
+  an item that moves to another topic reaches the views of both. Defaults to the topic of the `pubsub` option.
+
+  ## Example
+
+      @impl Backpex.LiveResource
+      def broadcast_topics(%{tenant_id: tenant_id}), do: ["posts:tenant:#{tenant_id}"]
+  """
+  @callback broadcast_topics(item :: map()) :: [String.t()]
+
+  @doc ~S"""
+  The PubSub topics that the index and show views subscribe to. See the [PubSub](listen-to-pubsub-events.md) guide.
+
+  Receives the assigns of the view when it mounts: the assigns of your `on_mount` hooks, e.g. the current scope,
+  `:live_action` and `:live_resource`. Defaults to the topic of the `pubsub` option.
+
+  The topics must cover every item that the item query can show in that view, or the view misses the events of the
+  items left out. Each topic should be one that `c:broadcast_topics/1` returns for some items.
+
+  ## Example
+
+      @impl Backpex.LiveResource
+      def subscription_topics(%{current_scope: scope}), do: ["posts:tenant:#{scope.tenant.id}"]
+  """
+  @callback subscription_topics(assigns :: map()) :: [String.t()]
 
   @doc """
   This function can be used to provide custom translations for texts. See the [translations guide](/guides/translations/translations.md#modify-strings) for detailed information.
@@ -466,7 +497,15 @@ defmodule Backpex.LiveResource do
       @impl Backpex.LiveResource
       def form_actions(_assigns, default_actions), do: default_actions
 
+      @impl Backpex.LiveResource
+      def broadcast_topics(_item), do: [pubsub()[:topic]]
+
+      @impl Backpex.LiveResource
+      def subscription_topics(_assigns), do: [pubsub()[:topic]]
+
       defoverridable can?: 3,
+                     broadcast_topics: 1,
+                     subscription_topics: 1,
                      fields: 0,
                      filters: 0,
                      filters: 1,
@@ -798,44 +837,6 @@ defmodule Backpex.LiveResource do
   end
 
   @doc """
-  Returns order options by params.
-
-  ## Examples
-
-      iex> Backpex.LiveResource.order_options_by_params(%{"order_by" => "field", "order_direction" => "asc"}, [field: %{}], %{by: :id, direction: :asc}, %{})
-      %{order_by: :field, order_direction: :asc}
-      iex> Backpex.LiveResource.order_options_by_params(%{}, [field: %{}], %{by: :id, direction: :desc}, %{})
-      %{order_by: :id, order_direction: :desc}
-      iex> Backpex.LiveResource.order_options_by_params(%{"order_by" => "field", "order_direction" => "asc"}, [field: %{orderable: false}], %{by: :id, direction: :asc}, %{})
-      %{order_by: :id, order_direction: :asc}
-  """
-  def order_options_by_params(params, fields, init_order, assigns) do
-    init_order = resolve_init_order(init_order, assigns)
-
-    order_by =
-      params
-      |> Map.get("order_by")
-      |> maybe_to_atom()
-      |> value_in_permitted_or_default(
-        orderable_fields(fields),
-        Map.get(init_order, :by)
-      )
-
-    order_direction =
-      params
-      |> Map.get("order_direction")
-      |> maybe_to_atom()
-      |> value_in_permitted_or_default(
-        permitted_order_directions(),
-        Map.get(init_order, :direction)
-      )
-
-    %{order_by: order_by, order_direction: order_direction}
-  end
-
-  defp permitted_order_directions, do: ~w(asc desc)a
-
-  @doc """
   Returns all orderable fields. A field is orderable by default.
 
   ## Example
@@ -1045,33 +1046,6 @@ defmodule Backpex.LiveResource do
   end
 
   @doc """
-  Parses integer text representation map value of the given key. If the map does not contain the given key or parsing fails
-  the default value is returned.
-
-  ## Examples
-
-      iex> Backpex.LiveResource.parse_integer(%{number: "1"}, :number, 2)
-      1
-      iex> Backpex.LiveResource.parse_integer(%{number: "abc"}, :number, 1)
-      1
-  """
-  def parse_integer(map, key, default) do
-    if Map.has_key?(map, key) do
-      result =
-        map
-        |> Map.get(key)
-        |> Integer.parse()
-
-      case result do
-        {value, _reminder} -> value
-        :error -> default
-      end
-    else
-      default
-    end
-  end
-
-  @doc """
   Filters a field by a given action. It checks whether the field contains the only or
   except key and decides whether or not to keep the field.
 
@@ -1111,41 +1085,6 @@ defmodule Backpex.LiveResource do
   def calculate_total_pages(items_length, per_page), do: ceil(items_length / per_page)
 
   @doc """
-  Validates a page number.
-
-  ## Examples
-
-      iex> Backpex.LiveResource.validate_page(1, 5)
-      1
-      iex> Backpex.LiveResource.validate_page(-1, 5)
-      1
-      iex> Backpex.LiveResource.validate_page(6, 5)
-      5
-  """
-  def validate_page(_page, 0), do: 1
-
-  def validate_page(page, total_pages) do
-    cond do
-      page < 1 -> 1
-      page > total_pages -> total_pages
-      true -> page
-    end
-  end
-
-  @doc """
-  Checks whether the given value is in a list of permitted values. Otherwise return default value.
-
-  ## Examples
-      iex> Backpex.LiveResource.value_in_permitted_or_default(3, [1, 2, 3], 5)
-      3
-      iex> Backpex.LiveResource.value_in_permitted_or_default(3, [1, 2], 5)
-      5
-  """
-  def value_in_permitted_or_default(value, permitted, default) do
-    if value in permitted, do: value, else: default
-  end
-
-  @doc """
   Returns the raw filter options map from query options.
 
   This returns the filter values as stored in query_options, which may include
@@ -1162,23 +1101,35 @@ defmodule Backpex.LiveResource do
   has permission to use (based on the filter's `can?/1` callback).
   """
   def active_filters(assigns) do
-    filters = assigns.live_resource.filters(assigns)
+    assigns
+    |> assigns.live_resource.filters()
+    |> filters_by_can(assigns)
+  end
 
+  # Like `active_filters/1`, but validates the configuration of the filters first. The index view calls it when it
+  # loads its params; `active_filters/1` also runs on every render, so it leaves the validation out.
+  @doc false
+  def validated_active_filters(%{live_resource: live_resource} = assigns) do
+    assigns
+    |> live_resource.filters()
+    |> Backpex.Filter.validate_configs!(live_resource)
+    |> filters_by_can(assigns)
+  end
+
+  defp filters_by_can(filters, assigns) do
     Enum.filter(filters, fn {_key, option} ->
       option.module.can?(assigns)
     end)
   end
 
-  defp maybe_to_atom(nil), do: nil
-  defp maybe_to_atom(value), do: String.to_existing_atom(value)
-
   @doc """
-  Subscribes to PubSub if the socket is connected.
+  Subscribes to the topics of `c:subscription_topics/1` if the socket is connected.
   """
   def maybe_subscribe_to_pubsub(socket, live_resource) do
     if Phoenix.LiveView.connected?(socket) do
-      [server: server, topic: topic] = live_resource.pubsub()
-      Phoenix.PubSub.subscribe(server, topic)
+      server = live_resource.pubsub()[:server]
+
+      for topic <- live_resource.subscription_topics(socket.assigns), do: Phoenix.PubSub.subscribe(server, topic)
     end
 
     socket

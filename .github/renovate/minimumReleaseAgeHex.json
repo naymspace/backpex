@@ -26,15 +26,6 @@
         "replacement"
       ],
       "minimumReleaseAge": null
-    },
-    {
-      "matchDatasources": [
-        "hex"
-      ],
-      "matchUpdateTypes": [
-        "pin"
-      ],
-      "minimumReleaseAge": null
     }
   ]
 }

@@ -1,7 +1,7 @@
 defmodule Backpex.MixProject do
   use Mix.Project
 
-  @version "0.24.1"
+  @version "0.25.0"
 
   @source_url "https://github.com/naymspace/backpex"
   @changelog_url "https://github.com/naymspace/backpex/releases"
@@ -77,7 +77,7 @@ defmodule Backpex.MixProject do
       # development
       {:ex_doc, "~> 0.40", only: [:dev, :test], runtime: false},
       {:makeup_eex, "~> 2.0", only: [:dev, :test], runtime: false},
-      {:makeup_syntect, "~> 0.1.3", only: [:dev, :test], runtime: false},
+      {:makeup_syntect, "~> 0.2.0", only: [:dev, :test], runtime: false},
       {:credo, ">= 0.0.0", only: [:dev, :test], runtime: false},
       {:mix_audit, "~> 2.0", only: [:dev, :test], runtime: false},
       {:sobelow, ">= 0.0.0", only: [:dev, :test]},
@@ -94,16 +94,16 @@ defmodule Backpex.MixProject do
       # phoenix
       {:phoenix, ">= 1.7.6 and < 1.9.0"},
       {:phoenix_html, "~> 4.1"},
-      {:phoenix_html_helpers, "~> 1.0"},
       {:phoenix_live_view, "~> 1.1"},
 
       # adapters
       {:ecto, "~> 3.6"},
-      {:postgrex, ">= 0.0.0"},
+      # Only names a struct that `Backpex.ItemActions.Delete` matches on, so apps bring it themselves.
+      {:postgrex, ">= 0.0.0", optional: true},
       {:phoenix_ecto, "~> 4.4"},
 
       # generators
-      {:igniter, "~> 0.8", optional: true},
+      {:igniter, "~> 0.9", optional: true},
       {:igniter_js, "~> 0.5", optional: true}
     ] ++ integration_test_deps()
   end
@@ -141,11 +141,8 @@ defmodule Backpex.MixProject do
     [
       lint: lint(),
       ci: ci(),
-      "assets.build": [
-        "esbuild module",
-        "esbuild main"
-      ],
-      "assets.watch": "esbuild module --watch",
+      "assets.build": "run --no-start --no-compile scripts/build_assets.exs",
+      "assets.watch": "run --no-start --no-compile scripts/build_assets.exs --watch",
       "assets.check": ["assets.build", "cmd ./scripts/check_assets.sh"]
     ]
   end
@@ -276,6 +273,7 @@ defmodule Backpex.MixProject do
       "guides/translations/translations.md",
 
       # Upgrade Guides
+      "guides/upgrading/v0.25.md",
       "guides/upgrading/v0.24.md",
       "guides/upgrading/v0.23.md",
       "guides/upgrading/v0.22.md",
