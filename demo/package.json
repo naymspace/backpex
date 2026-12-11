@@ -22,7 +22,7 @@
     "gettext": "mix gettext.extract --merge"
   },
   "devDependencies": {
-    "@sentry/browser": "11.18.0",
+    "@sentry/browser": "11.19.0",
     "playwright": "1.65.1",
     "postcss": "8.5.34",
     "standard": "17.1.2",
