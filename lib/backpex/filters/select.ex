@@ -55,6 +55,8 @@ defmodule Backpex.Filters.Select do
   """
   @callback searchable :: boolean()
 
+  @optional_callbacks searchable: 0
+
   defmacro __using__(_opts) do
     quote do
       @behaviour Backpex.Filters.Select
