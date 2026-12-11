@@ -70,7 +70,9 @@ defmodule Backpex.Fields.OptionsQuery do
     * `:repo` - the repo that loads them.
     * `:queryable` - the schema of the options.
     * `:label` and `:value` - the fields of an option that are its label and value.
-    * `:search_by` - a field of the first binding or a `dynamic` expression that `:search` is matched against.
+    * `:search_by` - a field of the first binding or a `dynamic` expression that `:search` is matched against. A
+      field that is no column of `:queryable`, e.g. a virtual field the query fills with `select_merge`, is matched
+      in the result of the query.
   """
   def list(query, criteria, opts) do
     query
@@ -209,26 +211,53 @@ defmodule Backpex.Fields.OptionsQuery do
   defp filter(query, criteria, opts) do
     query
     |> maybe_with_ids(criteria[:ids], opts)
-    |> maybe_search(criteria[:search], opts[:search_by])
+    |> maybe_search(criteria[:search], opts)
   end
 
   defp maybe_with_ids(query, nil, _opts), do: query
   defp maybe_with_ids(query, ids, opts), do: with_ids(query, opts[:queryable], opts[:value], ids)
 
-  defp maybe_search(query, nil, _search_by), do: query
+  defp maybe_search(query, nil, _opts), do: query
 
-  defp maybe_search(query, search, search_by) do
+  defp maybe_search(query, search, opts) do
     if String.trim(search) == "" do
       query
     else
       search = Backpex.Adapters.Ecto.search_pattern(search)
 
-      case search_by do
+      case opts[:search_by] do
         %Ecto.Query.DynamicExpr{} = expression -> where(query, ^dynamic(ilike(^expression, ^search)))
-        field -> where(query, [option], ilike(field(option, ^field), ^search))
+        field -> search_field(query, field, search, opts)
       end
     end
   end
+
+  defp search_field(query, field, search, opts) do
+    if column?(opts[:queryable], field),
+      do: where(query, [option], ilike(field(option, ^field), ^search)),
+      else: search_selected(query, field, search, opts[:value])
+  end
+
+  # A field that is no column, e.g. a virtual field the options query fills with `select_merge`, exists only in the
+  # result of the options query. So it is searched in the options query as a subquery, which keeps the order, the
+  # preloads and the select of the options query.
+  defp search_selected(query, field, search, key) do
+    matching_keys =
+      from(option in (query |> exclude(:preload) |> exclude(:order_by) |> subquery()),
+        where: ilike(field(option, ^field), ^search),
+        select: field(option, ^key)
+      )
+
+    where(query, [option], field(option, ^key) in subquery(matching_keys))
+  end
+
+  defp column?({_source, schema}, field), do: column?(schema, field)
+
+  defp column?(schema, field) when is_atom(schema) do
+    if function_exported?(schema, :__schema__, 1), do: field in schema.__schema__(:query_fields), else: true
+  end
+
+  defp column?(_queryable, _field), do: true
 
   defp maybe_offset(query, nil), do: query
   defp maybe_offset(query, offset), do: offset(query, ^offset)

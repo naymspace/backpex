@@ -55,8 +55,8 @@ defmodule Backpex.Fields.HasMany do
       doc: """
       Whether the multi select loads `query_limit` options at a time, searches them on the server by the
       `display_field`, or the `select` expression of the field if it has one, and loads further options with "Show
-      more". Without it, the multi select loads every option of the `options_query` and filters them in the browser.
-      The pages follow the order of the `options_query`, so give it an `order_by` for pages that neither overlap nor
+      more". The `display_field` may be a virtual field that the `options_query` fills with `select_merge`. Without
+      it, the multi select loads every option of the `options_query` and filters them in the browser. The pages follow the order of the `options_query`, so give it an `order_by` for pages that neither overlap nor
       skip options.
       """,
       type: :boolean,

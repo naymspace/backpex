@@ -41,8 +41,9 @@ defmodule Backpex.Fields.HasManyThrough do
       doc: """
       Whether the select of the related record loads `query_limit` options at a time, searches them on the server by
       the `display_field` and loads further options with "Show more", instead of loading every option of the
-      `options_query` and filtering them in the browser. Set it for a relation with many records. The pages follow the
-      order of the `options_query`, so give it an `order_by` for pages that neither overlap nor skip options.
+      `options_query` and filtering them in the browser. Set it for a relation with many records. The `display_field`
+      may be a virtual field that the `options_query` fills with `select_merge`. The pages follow the order of the
+      `options_query`, so give it an `order_by` for pages that neither overlap nor skip options.
       """,
       type: :boolean,
       default: false
