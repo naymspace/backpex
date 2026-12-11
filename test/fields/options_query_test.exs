@@ -11,6 +11,7 @@ defmodule Backpex.Fields.OptionsQueryTest do
 
     schema "users" do
       field :name, :string
+      field :label, :string, virtual: true
     end
   end
 
@@ -68,6 +69,27 @@ defmodule Backpex.Fields.OptionsQueryTest do
 
       assert_received {:all, %Ecto.Query{wheres: [where]}}
       assert Macro.to_string(where.expr) =~ "ilike(fragment"
+    end
+
+    test "searches a virtual field in the result of the options query" do
+      opts = Keyword.put(@opts, :search_by, :label)
+
+      User |> from() |> select_merge([user], %{label: user.name}) |> OptionsQuery.list([search: "ann"], opts)
+
+      assert_received {:all, %Ecto.Query{wheres: [where]}}
+      assert Macro.to_string(where.expr) == "&0.id() in {:subquery, 0}"
+      assert [%Ecto.SubQuery{query: matching}] = where.subqueries
+      assert [%{params: [{"%ann%", :string}]} = matching_where] = matching.wheres
+      assert Macro.to_string(matching_where.expr) == "ilike(&0.label(), ^0)"
+    end
+
+    test "searches a field of a source as a column" do
+      for queryable <- [{"archived_users", User}, "archived_users"] do
+        queryable |> from() |> OptionsQuery.list([search: "ann"], Keyword.put(@opts, :queryable, queryable))
+
+        assert_received {:all, %Ecto.Query{wheres: [where]}}
+        assert Macro.to_string(where.expr) == "ilike(&0.name(), ^0)"
+      end
     end
 
     test "ignores a blank search" do
