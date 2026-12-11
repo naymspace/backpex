@@ -4,6 +4,7 @@ defmodule Backpex.Fields.SelectTest do
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
   alias Backpex.Fields.Select
+  alias Phoenix.LiveComponent.CID
 
   describe "render_value/1" do
     test "renders the label of a flat option" do
@@ -222,9 +223,37 @@ defmodule Backpex.Fields.SelectTest do
     end
 
     test "has a search input as searchable_options says" do
-      refute [A: "a"] |> render_index_form("a") |> search_input?()
-      refute 1..30 |> Enum.map(&{"Option #{&1}", &1}) |> render_index_form(1) |> search_input?()
-      assert [A: "a"] |> render_index_form("a", searchable_options: true) |> search_input?()
+      refute [A: "a"] |> render_index_form("a", [], activated: true) |> search_input?()
+      refute 1..30 |> Enum.map(&{"Option #{&1}", &1}) |> render_index_form(1, [], activated: true) |> search_input?()
+      assert [A: "a"] |> render_index_form("a", [searchable_options: true], activated: true) |> search_input?()
+    end
+
+    # Every row of the index view has the select; each renders its popup only once the admin opens it.
+    test "renders the select without its popup until the row is activated" do
+      for searchable_options <- [false, true] do
+        document = render_index_form([A: "a", B: "b"], "b", searchable_options: searchable_options)
+
+        assert attribute(document, "#index-form-input-role-1", "data-on-activate") == ["activate"]
+        assert attribute(document, "#index-form-input-role-1", "phx-target") == ["1"]
+        assert texts(document, "[data-part=value-label]") == ["B"]
+        assert anchor_value(document) == ["b"]
+        assert attribute(document, "#index-form-input-role-1-trigger", "aria-controls") == []
+        assert document |> LazyHTML.query("[data-part=popup], [role=option]") |> Enum.empty?()
+
+        document = render_index_form([A: "a", B: "b"], "b", [searchable_options: searchable_options], activated: true)
+
+        assert attribute(document, "#index-form-input-role-1", "data-on-activate") == []
+        assert texts(document, "[role=option]") == ["A", "B"]
+      end
+    end
+
+    test "renders the select in full outside of the field component and with lazy_index_form: false" do
+      for {field_options, assigns} <- [{[], [myself: nil]}, {[lazy_index_form: false], []}] do
+        document = render_index_form([A: "a", B: "b"], "b", field_options, assigns)
+
+        assert attribute(document, "#index-form-input-role-1", "data-on-activate") == []
+        assert texts(document, "[role=option]") == ["A", "B"]
+      end
     end
 
     test "a readonly field is disabled" do
@@ -267,7 +296,8 @@ defmodule Backpex.Fields.SelectTest do
           item: %{id: 1},
           value: value,
           live_resource: ItemLive,
-          readonly: false
+          readonly: false,
+          myself: %CID{cid: 1}
         ],
         assigns
       )

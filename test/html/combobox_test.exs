@@ -360,6 +360,54 @@ defmodule Backpex.HTML.ComboboxTest do
     end
   end
 
+  describe "on_activate" do
+    test "renders the control with the selection, but no popup, until the component is activated" do
+      for render <- [&render_select/1, &render_combobox/1] do
+        doc =
+          render.(
+            options: ~w(a b c),
+            value: ~w(a c),
+            multiple: true,
+            clearable: true,
+            on_activate: "activate",
+            label: "Choice"
+          )
+
+        assert attribute(doc, "#choice", "phx-hook") == ["BackpexCombobox"]
+        assert attribute(doc, "#choice", "data-on-activate") == ["activate"]
+        assert count(doc, "[data-part=popup], [data-part=option], [data-part=status], template") == 0
+        # Nothing to control until the popup is there.
+        assert attribute(doc, "#choice-trigger", "aria-controls") == []
+        assert attribute(doc, "#choice-trigger", "aria-expanded") == ["false"]
+        assert attribute(doc, "#choice-label", "for") == ["choice-trigger"]
+        # The selection, its remove controls and the clear button work as before, and the value is submitted.
+        assert texts(doc, "[data-part=badge-label]") == ["a", "c"]
+        assert count(doc, "[data-part=badge-remove]") == 2
+        assert count(doc, "[data-part=clear]") == 1
+        assert submitted_params(doc) == %{"choice" => ["a", "c"]}
+      end
+    end
+
+    test "renders the component in full without on_activate" do
+      for render <- [&render_select/1, &render_combobox/1], on_activate <- [nil, false] do
+        doc = render.(options: ~w(a b), on_activate: on_activate)
+
+        assert attribute(doc, "#choice", "data-on-activate") == []
+        assert count(doc, "[data-part=popup]") == 1
+        assert options(doc) |> Enum.map(&elem(&1, 1)) == ["a", "b"]
+      end
+    end
+
+    test "has nothing to activate while disabled or readonly" do
+      for state <- [:disabled, :readonly] do
+        doc = render_select([{state, true}, options: ~w(a), value: "a", on_activate: "activate"])
+
+        assert attribute(doc, "#choice", "data-on-activate") == []
+        assert attribute(doc, "#choice", "phx-hook") == []
+      end
+    end
+  end
+
   describe "select/1" do
     test "is a select-only combobox: a button that keeps the focus and controls the listbox" do
       doc = render_select(options: ~w(a b), label: "Choice")

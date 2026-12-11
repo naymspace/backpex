@@ -68,7 +68,7 @@ defmodule Backpex.HTML.Combobox.Core do
     |> assign(:selected_values, selected_values)
     |> assign(:selected, Enum.map(selected_values, &Map.get(lookup, &1, %{label: &1, value: &1, disabled: false})))
     |> assign(:max_reached, max_reached)
-    |> assign(:interactive, not assigns.disabled and not assigns.readonly)
+    |> assign_interactive()
     |> assign(:form, form)
     |> assign(:anchor_rest, rate_limit)
     |> assign(:root_rest, rest)
@@ -76,6 +76,15 @@ defmodule Backpex.HTML.Combobox.Core do
     |> assign(:label_ids, label_ids)
     |> assign(:aria_label, aria[:"aria-label"] || nil)
     |> assign(:describedby, describedby(assigns, aria[:"aria-describedby"]))
+  end
+
+  # Until it is activated, an interactive component renders its control without the popup, see `on_activate`.
+  defp assign_interactive(assigns) do
+    interactive = not assigns.disabled and not assigns.readonly
+
+    assigns
+    |> assign(:interactive, interactive)
+    |> assign(:deferred, interactive and Map.get(assigns, :on_activate) not in [nil, false])
   end
 
   @doc """

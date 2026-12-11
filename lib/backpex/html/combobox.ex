@@ -99,6 +99,33 @@ defmodule Backpex.HTML.Combobox do
   there. While the event is pending, the root element has the `data-loading` attribute, and a popup without options
   shows `loading_text` instead of `no_results_text`.
 
+  ## Rendering the popup when the component is first opened
+
+  With `on_open` the page leaves out the options, but each component still renders its popup. A page with hundreds of
+  components, e.g. an index with an editable select in every row, renders less with `on_activate`: `select/1` and
+  `combobox/1` then render their control with the selected value, but no popup and no options. The first click on it,
+  or Enter, Space, an arrow key or a typed character, pushes the event to the server, to `phx-target` when it is set.
+  Render the component without `on_activate` in reply, and it opens. Characters typed until then jump to an option of
+  a select and go into the search input of a combobox.
+
+      <.select
+        id={"status-\#{@item.id}"}
+        name="status"
+        value={@item.status}
+        label="Status"
+        options={@status_options}
+        on_activate={!@activated && "activate"}
+        phx-target={@myself}
+      />
+
+      def handle_event("activate", %{"id" => _id}, socket) do
+        {:noreply, assign(socket, :activated, true)}
+      end
+
+  Until it is activated, the component looks the same and keeps its value in the form, and its clear button and the
+  remove controls of its badges work. `Backpex.Fields.Select` and `Backpex.Fields.BelongsTo` render their index forms
+  this way.
+
   ## Size of the popup
 
   The popup is as wide as its longest option, but at least as wide as the control and at most `max-w-sm`, so a long
@@ -231,6 +258,13 @@ defmodule Backpex.HTML.Combobox do
     default: nil,
     doc: "event pushed when the popup opens, e.g. to load the options only then, see the module documentation"
 
+  attr :on_activate, :string,
+    default: nil,
+    doc: """
+    event pushed when the admin first opens the component; until then it renders without its popup and options. Render
+    it without `on_activate` in reply, see the module documentation
+    """
+
   attr :clearable, :boolean, default: false, doc: "whether a button clears the selection"
 
   attr :select_all, :boolean,
@@ -316,6 +350,7 @@ defmodule Backpex.HTML.Combobox do
         data-multiple={@multiple}
         data-max={@multiple && @max}
         data-on-open={@on_open}
+        data-on-activate={@deferred && @on_activate}
         data-default-value={@interactive && Core.default_value(@selected_values)}
         class="group/combobox relative isolate min-w-0"
         {@root_rest}
@@ -352,7 +387,7 @@ defmodule Backpex.HTML.Combobox do
             data-part="trigger"
             aria-haspopup="listbox"
             aria-expanded="false"
-            aria-controls={@interactive && "#{@id}-listbox"}
+            aria-controls={@interactive and not @deferred and "#{@id}-listbox"}
             aria-labelledby={Core.value_labelledby(@id, @label_ids, @aria_label)}
             aria-label={@aria_label}
             aria-describedby={@describedby}
@@ -366,7 +401,7 @@ defmodule Backpex.HTML.Combobox do
           <Core.chevron :if={@interactive} />
         </div>
 
-        <Core.popup :if={@interactive} id={@id} class={@popup_class}>
+        <Core.popup :if={@interactive and not @deferred} id={@id} class={@popup_class}>
           <div :for={header <- @header} class="border-base-200 border-b p-2">{render_slot(header)}</div>
           <Core.select_all_bar
             :if={@select_all}
@@ -406,7 +441,7 @@ defmodule Backpex.HTML.Combobox do
           <div :for={footer <- @footer} class="border-base-200 border-t p-2">{render_slot(footer)}</div>
         </Core.popup>
 
-        <Core.badge_template :if={@multiple and @interactive and not @count_display} size={@size} />
+        <Core.badge_template :if={@multiple and @interactive and not @deferred and not @count_display} size={@size} />
       </div>
     </Core.field_wrapper>
     """
@@ -481,6 +516,13 @@ defmodule Backpex.HTML.Combobox do
   attr :on_open, :string,
     default: nil,
     doc: "event pushed when the popup opens, e.g. to load the options only then, see the module documentation"
+
+  attr :on_activate, :string,
+    default: nil,
+    doc: """
+    event pushed when the admin first opens the component; until then it renders without its popup and options. Render
+    it without `on_activate` in reply, see the module documentation
+    """
 
   attr :clearable, :boolean, default: false, doc: "whether a button clears the selection"
 
@@ -585,6 +627,7 @@ defmodule Backpex.HTML.Combobox do
         data-on-search={@on_search}
         data-search-debounce={@on_search && @search_debounce}
         data-on-open={@on_open}
+        data-on-activate={@deferred && @on_activate}
         data-default-value={@interactive && Core.default_value(@selected_values)}
         class="group/combobox relative isolate min-w-0"
         {@root_rest}
@@ -621,7 +664,7 @@ defmodule Backpex.HTML.Combobox do
             data-part="trigger"
             aria-haspopup="dialog"
             aria-expanded="false"
-            aria-controls={@interactive && "#{@id}-popup"}
+            aria-controls={@interactive and not @deferred and "#{@id}-popup"}
             aria-labelledby={Core.value_labelledby(@id, @label_ids, @aria_label)}
             aria-label={@aria_label}
             aria-describedby={@describedby}
@@ -636,7 +679,7 @@ defmodule Backpex.HTML.Combobox do
         </div>
 
         <Core.popup
-          :if={@interactive}
+          :if={@interactive and not @deferred}
           id={@id}
           class={@popup_class}
           role="dialog"
@@ -703,7 +746,7 @@ defmodule Backpex.HTML.Combobox do
           <div :for={footer <- @footer} class="border-base-200 border-t p-2">{render_slot(footer)}</div>
         </Core.popup>
 
-        <Core.badge_template :if={@multiple and @interactive and not @count_display} size={@size} />
+        <Core.badge_template :if={@multiple and @interactive and not @deferred and not @count_display} size={@size} />
       </div>
     </Core.field_wrapper>
     """

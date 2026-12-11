@@ -198,6 +198,22 @@ defmodule Backpex.Integration.Index.IndexEditTest do
     end
   end
 
+  # The select field of `Backpex.Test.IndexEditSampleLive` renders its rows lazily, the category field in full.
+  describe "lazy index forms" do
+    test "render the select of a row without its options until it is opened, unless the field opts out", %{conn: conn} do
+      sample = insert(:sample, select: :one, category: insert(:category))
+      select = "#index-form-input-select-#{sample.id}"
+      category = "#index-form-input-category-#{sample.id}"
+
+      conn
+      |> visit(~p"/admin/index-edit-samples")
+      |> assert_has("#{select}[data-on-activate=activate]")
+      |> refute_has("#{select} [role=option]")
+      |> refute_has("#{category}[data-on-activate]")
+      |> assert_has("#{category} [role=option]")
+    end
+  end
+
   # The author of a post is an index editable BelongsTo field with an `options_query` that excludes deleted users.
   describe "index editable belongs to field" do
     test "lists the options of the options_query in every row", %{conn: conn} do
@@ -210,6 +226,8 @@ defmodule Backpex.Integration.Index.IndexEditTest do
         options = "#index-form-user-#{post.id} [role=option]"
 
         session
+        |> refute_has(options)
+        |> activate(:user, post)
         |> assert_has(options, count: length(posts))
         |> refute_has("#{options}[data-value='#{deleted_user.id}']")
 
@@ -283,6 +301,7 @@ defmodule Backpex.Integration.Index.IndexEditTest do
         conn
         |> visit(~p"/admin/posts")
         |> assert_has("#index-form-input-user-#{post.id}-trigger[aria-label=Author]")
+        |> activate(:user, post)
         |> unwrap(&send_index_edit(&1, :user, post, other_user.id))
 
       assert Repo.get!(Post, post.id).user_id == other_user.id
@@ -314,6 +333,7 @@ defmodule Backpex.Integration.Index.IndexEditTest do
       session =
         conn
         |> visit(~p"/admin/product-short-links")
+        |> activate(:featured_short_link, product)
         |> assert_has("#{form} [role=option][aria-selected=true][data-value='docs']")
         |> assert_has("#{form} [role=option][data-value='blog']", text: "https://blog.example.com/", exact: true)
         |> unwrap(&send_index_edit(&1, :featured_short_link, product, "blog"))
@@ -344,6 +364,12 @@ defmodule Backpex.Integration.Index.IndexEditTest do
 
   # Changes the index form of a field like the browser does: the event carries the hidden inputs of the form and the
   # value. The value is not checked against the input, as a client can send any value.
+  # The select of a row renders its options once the admin opens it.
+  defp activate(session, field, item) do
+    id = "index-form-input-#{field}-#{item.id}"
+    unwrap(session, &(&1 |> element("##{id}") |> render_hook("activate", %{"id" => id})))
+  end
+
   defp send_index_edit(view, field, item, value) do
     view
     |> element("#index-form-#{field}-#{item.id}")

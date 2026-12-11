@@ -60,6 +60,15 @@ defmodule Backpex.Fields.BelongsTo do
       """,
       type: {:or, [:pos_integer, nil]}
     ],
+    lazy_index_form: [
+      doc: """
+      Whether each row of the index view renders the select of its index form without the popup and the options until
+      the admin first opens it, which keeps an index with many rows small. The first opening of a row then waits for the
+      server. Set it to `false` to render the select of every row in full. Only applies with `index_editable`.
+      """,
+      type: :boolean,
+      default: true
+    ],
     debounce: [
       doc: "Timeout value (in milliseconds), \"blur\" or function that receives the assigns.",
       type: {:or, [:pos_integer, :string, {:fun, 1}]}
@@ -82,6 +91,10 @@ defmodule Backpex.Fields.BelongsTo do
   For a relation with many records, set `server_search: true`: the select then loads `query_limit` options at a time,
   searches them on the server and loads further options with "Show more". The current value is shown even if it is on
   no loaded page.
+
+  On the index view, each row renders the select without its popup and options until the admin first opens it, so an
+  index with many rows stays small, see `on_activate` in `Backpex.HTML.Combobox`. Set `lazy_index_form: false` to
+  render it in full.
 
   ## Field-specific options
 
@@ -291,6 +304,7 @@ defmodule Backpex.Fields.BelongsTo do
     assigns =
       assigns
       |> assign_index_form_select()
+      |> assign_activation()
       |> Backpex.Field.assign_index_form()
       |> assign_prompt(assigns.field_options)
 
@@ -306,6 +320,7 @@ defmodule Backpex.Fields.BelongsTo do
           placeholder={@prompt}
           clearable={@prompt != nil}
           search={@search}
+          on_activate={@on_activate}
           value={
             selected_value(
               if(@valid, do: @value && Map.get(@value, @related_key), else: @form[:value].value),
@@ -323,7 +338,7 @@ defmodule Backpex.Fields.BelongsTo do
           disabled={@readonly}
           hide_errors
           live_resource={@live_resource}
-          phx-target={@search_target}
+          phx-target={@target}
           aria-label={@field_options[:label]}
         >
           <:footer :if={@show_more}>
@@ -352,6 +367,9 @@ defmodule Backpex.Fields.BelongsTo do
     |> OptionsQuery.handle_search(params, &options_opts/1)
     |> noreply()
   end
+
+  @impl Phoenix.LiveComponent
+  def handle_event("activate", _params, socket), do: {:noreply, assign(socket, :activated, true)}
 
   @impl Phoenix.LiveComponent
   def handle_event("show-more", _params, socket) do
@@ -664,6 +682,18 @@ defmodule Backpex.Fields.BelongsTo do
       end
 
     assign_local_select(assigns, options)
+  end
+
+  # The index form of a row renders the select without its popup until the admin opens it. With
+  # `lazy_index_form: false`, or rendered outside of the field component, e.g. by a test, where there is no component
+  # to activate, it renders the select in full.
+  defp assign_activation(assigns) do
+    target = Map.get(assigns, :myself)
+    activated = Map.get(assigns, :activated, false) or Map.get(assigns.field_options, :lazy_index_form) == false
+
+    assigns
+    |> assign(:target, target)
+    |> assign(:on_activate, if(target && not activated, do: "activate"))
   end
 
   defp assign_search_select(assigns) do

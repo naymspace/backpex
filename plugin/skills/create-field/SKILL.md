@@ -200,4 +200,4 @@ end
 - **Always declare `@config_schema`** before `use Backpex.Field` for custom field-specific options
 - **Use `Layout.field_container`** and `Layout.input_label`  in `render_form/1` for consistent form layout
 - **Use `BackpexForm.input`** for standard input rendering with error handling
-- **Use the components of `Backpex.HTML.Combobox`** for a select with multiple selection or custom option markup: `select` for a short list, `combobox` for a long one (search input, also on the server with `on_search`), `tags_input` for values the admin types; they take `field` and `options` and submit like a native select (see its module docs and the custom fields guide)
+- **Use the components of `Backpex.HTML.Combobox`** for a select with multiple selection or custom option markup: `select` for a short list, `combobox` for a long one (search input, also on the server with `on_search`), `tags_input` for values the admin types; they take `field` and `options` and submit like a native select (see its module docs and the custom fields guide). In `render_index_form/1`, pass `on_activate` so each row renders no popup until it is first opened (see the index edit guide)
