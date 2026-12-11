@@ -1507,7 +1507,10 @@ function resolveText(text, options, selectedValues) {
   return { type: "create", value };
 }
 function fill(text, value) {
-  return String(text ?? "").replace("%{value}", value);
+  return String(text ?? "").replace("%{value}", () => value);
+}
+function joiner(separator) {
+  return separator.trim() === "" ? separator : `${separator} `;
 }
 function isPrintableKey(event) {
   return event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
@@ -1532,6 +1535,7 @@ var combobox_default = {
     this.popupMaxWidth = Infinity;
     this.popupWidth = 0;
     this.activation = null;
+    this.activationController = null;
     this.controller = new AbortController();
     const options = { signal: this.controller.signal };
     const on = (type, handler) => {
@@ -1593,15 +1597,18 @@ var combobox_default = {
     this.part("listbox")?.toggleAttribute("aria-busy", this.searchPending);
     this.syncOpenState();
     if (this.activation && this.part("popup")) {
-      const { keys } = this.activation;
-      this.activation = null;
-      this.open();
-      this.replayKeys(keys);
+      const { keys, cancelled } = this.activation;
+      this.endActivation();
+      if (!cancelled) {
+        this.open();
+        this.replayKeys(keys);
+      }
     }
   },
   destroyed() {
     this.controller.abort();
     this.openController?.abort();
+    this.activationController?.abort();
     this.stopPositioning();
     clearTimeout(this.typeaheadTimer);
     clearTimeout(this.searchTimer);
@@ -1859,33 +1866,42 @@ var combobox_default = {
   },
   // Adds typed texts to the values of a tags input: a text that stands for an
   // option selects it, any other text becomes a new value, up to `max`.
-  // Returns whether every text is among the values now; a blank text, one
-  // that stands for a disabled option and one without room are not.
+  // Returns the texts that are not among the values now, trimmed: one that
+  // stands for a disabled option and one without room. Blank texts are
+  // skipped.
   addTexts(texts) {
     const options = this.optionData();
     let values = this.selectedValues();
-    let all = true;
+    const rejected = [];
     for (const text of texts) {
       const resolved = resolveText(text, options, values);
       if (resolved.type === "none") {
-        all = false;
+        if (text.trim() !== "") rejected.push(text.trim());
       } else if (resolved.type === "selected" || values.includes(resolved.value)) {
         continue;
       } else if (values.length >= this.max()) {
-        all = false;
+        rejected.push(text.trim());
       } else {
         values = [...values, resolved.value];
       }
     }
     this.setSelection(values);
-    return all;
+    return rejected;
   },
-  // Adds the text of a tags input as a value and empties the input. A text
-  // that can't be added stays, so the admin sees that it was not taken.
+  // Adds the text of a tags input as values, split at the separator, and
+  // empties the input. The texts that can't be added stay, so the admin sees
+  // that they were not taken.
   acceptText() {
     const input = this.textInput();
     if (!input || input.value.trim() === "") return;
-    if (this.addTexts([input.value])) this.clearText();
+    const separator = this.separator();
+    const rejected = this.addTexts(separator ? input.value.split(separator) : [input.value]);
+    if (rejected.length === 0) {
+      this.clearText();
+    } else if (separator) {
+      input.value = rejected.join(joiner(separator));
+      this.query = input.value;
+    }
   },
   remove(value) {
     this.setSelection(this.selectedValues().filter((v) => v !== value));
@@ -1970,15 +1986,25 @@ var combobox_default = {
     const event = this.el.dataset.onActivate;
     if (!event) return;
     if (this.activation) {
+      this.activation.cancelled = false;
       this.activation.keys += keys;
       return;
     }
-    this.activation = { keys };
+    this.activation = { keys, cancelled: false };
+    this.activationController = new AbortController();
+    document.addEventListener("pointerdown", (event2) => {
+      if (this.activation && !this.el.contains(event2.target)) this.activation.cancelled = true;
+    }, { capture: true, signal: this.activationController.signal });
     const result = this.pushToServer(event, { id: this.el.id });
     const settle = () => {
-      if (!this.part("popup")) this.activation = null;
+      if (!this.part("popup")) this.endActivation();
     };
     if (result && typeof result.then === "function") result.then(settle, settle);
+  },
+  endActivation() {
+    this.activation = null;
+    this.activationController?.abort();
+    this.activationController = null;
   },
   awaitsActivation() {
     return Boolean(this.el.dataset.onActivate) && !this.part("popup");
@@ -2442,7 +2468,8 @@ var combobox_default = {
   handleFocusout(event) {
     const next = event.relatedTarget;
     const leaving = !next || !this.el.contains(next);
-    if (leaving && this.isTags()) this.acceptText();
+    if (leaving && this.isTags() && document.hasFocus()) this.acceptText();
+    if (this.activation && next && !this.el.contains(next)) this.activation.cancelled = true;
     if (leaving) this.part("anchor")?.dispatchEvent(new window.Event("blur"));
     if (!this.isOpen) return;
     if (this.closeOnFocusMove || next && !this.el.contains(next)) this.close();
@@ -2473,8 +2500,8 @@ var combobox_default = {
     const separator = this.isTags() && this.separator();
     if (separator && input.value.includes(separator)) {
       const texts = input.value.split(separator);
-      input.value = texts.pop().trimStart();
-      this.addTexts(texts);
+      const last = texts.pop().trimStart();
+      input.value = [...this.addTexts(texts), last].join(joiner(separator));
     }
     this.search(input.value);
   },

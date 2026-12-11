@@ -593,12 +593,59 @@ describe('BackpexCombobox modes', () => {
     hook.setSelection = (next) => { values = next }
 
     // A selected value and the option it stands for are no new value, but they are among the values.
-    expect(hook.addTexts(['apple', 'A'])).toBe(true)
+    expect(hook.addTexts(['apple', 'A'])).toEqual([])
     expect(values).toEqual(['a'])
-    expect(hook.addTexts(['new'])).toBe(true)
+    expect(hook.addTexts(['new', ' '])).toEqual([])
     // A disabled option is not added, and the third value fills the room.
-    expect(hook.addTexts(['locked', 'more', 'most'])).toBe(false)
+    expect(hook.addTexts(['locked', ' more', 'most '])).toEqual(['locked', 'most'])
     expect(values).toEqual(['a', 'new', 'more'])
+  })
+
+  test('a tags input with a separator keeps the texts it could not add in its input', () => {
+    const input = { value: '' }
+    const hook = hookFor('tags', { input }, { max: '3', separator: ',' })
+    let values = ['a', 'b']
+    hook.optionData = () => []
+    hook.selectedValues = () => values
+    hook.setSelection = (next) => { values = next }
+    hook.search = () => {}
+    const event = { target: input, type: 'input', stopPropagation () {} }
+
+    // Pasted texts: the first fills the room, the second stays before the one being typed.
+    input.value = 'c, d, e'
+    hook.handleSearchEvent(event)
+    expect(values).toEqual(['a', 'b', 'c'])
+    expect(input.value).toBe('d, e')
+
+    // Accepting the input adds what fits and keeps the rest.
+    values = ['a']
+    input.value = 'x, y, z'
+    hook.clearText = () => { input.value = '' }
+    hook.acceptText()
+    expect(values).toEqual(['a', 'x', 'y'])
+    expect(input.value).toBe('z')
+    expect(hook.query).toBe('z')
+
+    values = []
+    hook.acceptText()
+    expect(values).toEqual(['z'])
+    expect(input.value).toBe('')
+  })
+
+  test('a tags input keeps its text when the window loses the focus', () => {
+    const input = { value: 'docum' }
+    const hook = hookFor('tags', { input })
+    const accepted = []
+    hook.acceptText = () => accepted.push(input.value)
+    hook.el.contains = () => false
+
+    document.hasFocus = () => false
+    hook.handleFocusout({ relatedTarget: null })
+    expect(accepted).toEqual([])
+
+    document.hasFocus = () => true
+    hook.handleFocusout({ relatedTarget: null })
+    expect(accepted).toEqual(['docum'])
   })
 
   test('a tags input announces the values it removed and added', () => {
@@ -614,6 +661,10 @@ describe('BackpexCombobox modes', () => {
     hook.announces = false
     hook.syncStatus(2)
     expect(status.textContent).toBe('Apple removed c added')
+
+    // A `$` in a value is no replacement pattern.
+    hook.announceChange([], ["US$'s", 'a$&b'])
+    expect(status.textContent).toBe("US$'s added a$&b added")
   })
 
   test('the input of a tags input adds its text on Enter, removes the last value on Backspace and clears on Escape', () => {
@@ -778,6 +829,35 @@ describe('BackpexCombobox activation', () => {
 
     hook.activate()
     expect(hook.pushes.length).toBe(2)
+  })
+
+  test('a reply after the admin moved on renders the popup without opening it', () => {
+    const outside = { name: 'outside' }
+    const hook = hookFor('select')
+    hook.el.contains = (node) => node === hook.parts.trigger
+    hook.activate('b')
+
+    // A click outside before the reply.
+    document.dispatch('pointerdown', { target: outside })
+    stubUpdate(hook)
+    hook.parts.popup = {}
+    hook.updated()
+    expect(hook.opened).toBe(0)
+    expect(hook.typed).toEqual([])
+    expect(hook.activation).toBe(null)
+    expect(document.listeners).toEqual([])
+
+    // Moving the focus elsewhere, then coming back before the reply.
+    const other = hookFor('select')
+    other.el.contains = (node) => node === other.parts.trigger
+    other.activate()
+    stubUpdate(other)
+    other.handleFocusout({ relatedTarget: outside })
+    other.activate('k')
+    other.parts.popup = {}
+    other.updated()
+    expect(other.opened).toBe(1)
+    expect(other.typed).toEqual(['k'])
   })
 
   test('without on_activate, a component without popup does nothing', () => {

@@ -684,11 +684,13 @@ defmodule Backpex.E2E.ComboboxTest do
       |> click(create)
       |> assert_state(id, values: ~w(rot grün blau Müll gelb))
       |> assert_focus(input(id))
+      # A text without room stays in the input, so the admin sees that it was not taken.
       |> paste.("mehr,")
       |> assert_state(id, values: ~w(rot grün blau Müll gelb))
-      |> type(input(id), "mehr")
+      |> assert_has(input(id), value: "mehr, ")
       |> refute_has(create)
       |> press(input(id), "Enter")
+      |> assert_state(id, values: ~w(rot grün blau Müll gelb))
       |> assert_has(input(id), value: "mehr")
       |> press(input(id), "Escape")
       # A button removes its value and passes the focus on to the button that takes its place.

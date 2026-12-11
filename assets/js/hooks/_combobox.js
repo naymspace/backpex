@@ -170,9 +170,15 @@ export function resolveText (text, options, selectedValues) {
   return { type: 'create', value }
 }
 
-// Replaces the `%{value}` of a text the server rendered.
+// Replaces the `%{value}` of a text the server rendered. A function as the
+// replacement keeps a `$&` or `$'` in the value as it is.
 function fill (text, value) {
-  return String(text ?? '').replace('%{value}', value)
+  return String(text ?? '').replace('%{value}', () => value)
+}
+
+// Joins texts that a tags input splits at its separator.
+function joiner (separator) {
+  return separator.trim() === '' ? separator : `${separator} `
 }
 
 function isPrintableKey (event) {
@@ -200,6 +206,7 @@ export default {
     this.popupWidth = 0
     // The keys typed while the server renders the popup, see `activate`.
     this.activation = null
+    this.activationController = null
     this.controller = new AbortController()
 
     const options = { signal: this.controller.signal }
@@ -284,15 +291,18 @@ export default {
     // activation: open it, as the admin asked for, and apply the keys typed
     // meanwhile.
     if (this.activation && this.part('popup')) {
-      const { keys } = this.activation
-      this.activation = null
-      this.open()
-      this.replayKeys(keys)
+      const { keys, cancelled } = this.activation
+      this.endActivation()
+      if (!cancelled) {
+        this.open()
+        this.replayKeys(keys)
+      }
     }
   },
   destroyed () {
     this.controller.abort()
     this.openController?.abort()
+    this.activationController?.abort()
     this.stopPositioning()
     clearTimeout(this.typeaheadTimer)
     clearTimeout(this.searchTimer)
@@ -582,35 +592,45 @@ export default {
   },
   // Adds typed texts to the values of a tags input: a text that stands for an
   // option selects it, any other text becomes a new value, up to `max`.
-  // Returns whether every text is among the values now; a blank text, one
-  // that stands for a disabled option and one without room are not.
+  // Returns the texts that are not among the values now, trimmed: one that
+  // stands for a disabled option and one without room. Blank texts are
+  // skipped.
   addTexts (texts) {
     const options = this.optionData()
     let values = this.selectedValues()
-    let all = true
+    const rejected = []
 
     for (const text of texts) {
       const resolved = resolveText(text, options, values)
       if (resolved.type === 'none') {
-        all = false
+        if (text.trim() !== '') rejected.push(text.trim())
       } else if (resolved.type === 'selected' || values.includes(resolved.value)) {
         continue
       } else if (values.length >= this.max()) {
-        all = false
+        rejected.push(text.trim())
       } else {
         values = [...values, resolved.value]
       }
     }
 
     this.setSelection(values)
-    return all
+    return rejected
   },
-  // Adds the text of a tags input as a value and empties the input. A text
-  // that can't be added stays, so the admin sees that it was not taken.
+  // Adds the text of a tags input as values, split at the separator, and
+  // empties the input. The texts that can't be added stay, so the admin sees
+  // that they were not taken.
   acceptText () {
     const input = this.textInput()
     if (!input || input.value.trim() === '') return
-    if (this.addTexts([input.value])) this.clearText()
+
+    const separator = this.separator()
+    const rejected = this.addTexts(separator ? input.value.split(separator) : [input.value])
+    if (rejected.length === 0) {
+      this.clearText()
+    } else if (separator) {
+      input.value = rejected.join(joiner(separator))
+      this.query = input.value
+    }
   },
   remove (value) {
     this.setSelection(this.selectedValues().filter((v) => v !== value))
@@ -721,17 +741,31 @@ export default {
     const event = this.el.dataset.onActivate
     if (!event) return
     if (this.activation) {
+      // The admin came back before the reply.
+      this.activation.cancelled = false
       this.activation.keys += keys
       return
     }
 
-    this.activation = { keys }
+    this.activation = { keys, cancelled: false }
+    // A click outside before the reply means the admin moved on: the reply
+    // then renders the popup without opening it.
+    this.activationController = new AbortController()
+    document.addEventListener('pointerdown', (event) => {
+      if (this.activation && !this.el.contains(event.target)) this.activation.cancelled = true
+    }, { capture: true, signal: this.activationController.signal })
+
     const result = this.pushToServer(event, { id: this.el.id })
     // A reply without a popup, e.g. because the server declined, lets the
     // next attempt push again. LiveView patches before it resolves the push,
     // so a popup has been opened by then.
-    const settle = () => { if (!this.part('popup')) this.activation = null }
+    const settle = () => { if (!this.part('popup')) this.endActivation() }
     if (result && typeof result.then === 'function') result.then(settle, settle)
+  },
+  endActivation () {
+    this.activation = null
+    this.activationController?.abort()
+    this.activationController = null
   },
   awaitsActivation () {
     return Boolean(this.el.dataset.onActivate) && !this.part('popup')
@@ -1276,8 +1310,12 @@ export default {
     const next = event.relatedTarget
     const leaving = !next || !this.el.contains(next)
     // A tags input adds the typed text when the focus leaves it, so that a
-    // text that looks entered is not lost.
-    if (leaving && this.isTags()) this.acceptText()
+    // text that looks entered is not lost. Not when the window loses focus,
+    // e.g. to copy something: the focus comes back to the input then.
+    if (leaving && this.isTags() && document.hasFocus()) this.acceptText()
+    // A reply to the activation that arrives after the admin moved on
+    // renders the popup, but doesn't open it.
+    if (this.activation && next && !this.el.contains(next)) this.activation.cancelled = true
     // With `phx-debounce="blur"` on the anchor input, LiveView holds the
     // change back until that input blurs. It never has focus, so it blurs
     // when focus leaves the combobox.
@@ -1318,8 +1356,10 @@ export default {
     const separator = this.isTags() && this.separator()
     if (separator && input.value.includes(separator)) {
       const texts = input.value.split(separator)
-      input.value = texts.pop().trimStart()
-      this.addTexts(texts)
+      const last = texts.pop().trimStart()
+      // The texts that can't be added stay before the one being typed, so
+      // the admin sees that they were not taken.
+      input.value = [...this.addTexts(texts), last].join(joiner(separator))
     }
 
     this.search(input.value)
