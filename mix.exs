@@ -77,7 +77,7 @@ defmodule Backpex.MixProject do
       # development
       {:ex_doc, "~> 0.40", only: [:dev, :test], runtime: false},
       {:makeup_eex, "~> 2.0", only: [:dev, :test], runtime: false},
-      {:makeup_syntect, "~> 0.1.3", only: [:dev, :test], runtime: false},
+      {:makeup_syntect, "~> 0.2.0", only: [:dev, :test], runtime: false},
       {:credo, ">= 0.0.0", only: [:dev, :test], runtime: false},
       {:mix_audit, "~> 2.0", only: [:dev, :test], runtime: false},
       {:sobelow, ">= 0.0.0", only: [:dev, :test]},
