@@ -44,9 +44,11 @@ defmodule Backpex.Fields.BelongsTo do
       Whether the select loads `query_limit` options at a time, searches them on the server and loads further options
       with "Show more", instead of loading every option of the `options_query` and filtering them in the browser. Set
       it for a relation with many records, e.g. users. The search matches the `display_field_form`, or the `select`
-      expression of the field if it has one and no `display_field_form`, so these have to be columns of the related
-      schema or a `select` expression. The pages follow the order of the `options_query`, so give it an `order_by` for pages that neither overlap nor
-      skip options.
+      expression of the field if it has one and no `display_field_form`. The `display_field_form` may be a virtual
+      field that the `options_query` fills with `select_merge`. A `select` expression finds the related schema by the
+      binding of the relation, which the options query has, too, unless the `options_query` names its root binding
+      otherwise. The pages follow the order of the `options_query`, so give it an `order_by` for pages that neither
+      overlap nor skip options.
       """,
       type: :boolean,
       default: false
@@ -502,17 +504,25 @@ defmodule Backpex.Fields.BelongsTo do
   end
 
   # The root binding is named like the binding of the relation in the index query, so a `select` expression of the field
-  # works in the search of the options, too.
+  # works in the search of the options, too. It is named after the `options_query`, which may name the root binding
+  # itself or give the name to a join; the query then keeps its names.
   defp options_query(assigns) do
     %{queryable: queryable, field_options: field_options} = assigns
 
     queryable
-    |> from_named(binding_name(field_options, queryable))
+    |> from()
     |> maybe_options_query(field_options, assigns)
+    |> Ecto.Queryable.to_query()
+    |> name_root(binding_name(field_options, queryable))
   end
 
-  defp from_named(queryable, nil), do: from(queryable)
-  defp from_named(queryable, binding), do: from(queryable, as: ^binding)
+  defp name_root(query, nil = _binding), do: query
+
+  defp name_root(%Ecto.Query{from: %{as: nil}} = query, binding) do
+    if has_named_binding?(query, binding), do: query, else: from(query, as: ^binding)
+  end
+
+  defp name_root(query, _binding), do: query
 
   defp binding_name(%{custom_alias: custom_alias}, _queryable), do: custom_alias
   defp binding_name(_field_options, {_source, schema}) when is_atom(schema), do: EctoAdapter.name_by_schema(schema)

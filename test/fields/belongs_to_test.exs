@@ -1,6 +1,7 @@
 defmodule Backpex.Fields.BelongsToTest do
   use ExUnit.Case, async: true
 
+  import Ecto.Query, only: [from: 2, join: 5]
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
   alias Backpex.Fields.BelongsTo
@@ -219,6 +220,18 @@ defmodule Backpex.Fields.BelongsToTest do
       render_index_form([index_editable: true, custom_alias: :topic], queryable: Category)
 
       assert Process.get(:categories_query).from.as == :topic
+    end
+
+    test "keeps the names an options query gives the root binding or a join" do
+      aliased_root = fn query, _assigns -> from(category in query, as: :parent) end
+      render_index_form([index_editable: true, options_query: aliased_root], queryable: Category)
+      assert Process.get(:categories_query).from.as == :parent
+
+      aliased_join = fn query, _assigns -> join(query, :left, [c], p in Category, on: p.id == c.id, as: :category) end
+      render_index_form([index_editable: true, options_query: aliased_join], queryable: Category)
+      query = Process.get(:categories_query)
+      assert query.from.as == nil
+      assert query.aliases == %{category: 1}
     end
   end
 
