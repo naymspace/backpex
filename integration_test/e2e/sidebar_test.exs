@@ -52,6 +52,8 @@ defmodule Backpex.E2E.SidebarTest do
   describe "sidebar scroll position across navigation" do
     # A short viewport makes the menu scrollable. The link gets a dispatched
     # click because a Playwright click scrolls its target into view.
+    @saved_scroll_top "sessionStorage.getItem('backpex.sidebar_scroll_top')"
+
     @tag Playwright.Test.use(viewport: %{width: 1280, height: 250})
     test "menu keeps its scroll position after live_redirect and reload", %{session: session} do
       menu = by_css("#backpex-sidebar-menu")
@@ -61,6 +63,8 @@ defmodule Backpex.E2E.SidebarTest do
       |> hover(menu)
       |> Mouse.wheel(0, 100)
       |> assert(js_property(menu, "scrollTop", 100))
+      # The hook saves the position from its `scroll` listener, which WebKit runs after the scrollTop changed.
+      |> assert(poll(&evaluate(&1, @saved_scroll_top), &assert(&1 == "100")))
       |> dispatch_event(invoices_link(), "click")
       |> assert(page_path(~p"/admin/invoices"))
       |> assert_has(heading("Invoices"))
