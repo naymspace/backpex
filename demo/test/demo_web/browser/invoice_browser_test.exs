@@ -1,5 +1,5 @@
 defmodule DemoWeb.Browser.InvoiceBrowserTest do
-  use DemoWeb.BrowserCase, async: false
+  use DemoWeb.BrowserCase, async: true
   use DemoWeb, :verified_routes
   use DemoWeb.A11yAssertions
 
