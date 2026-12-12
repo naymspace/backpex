@@ -2,8 +2,13 @@ import Config
 
 config :demo, Demo.Repo, pool: Ecto.Adapters.SQL.Sandbox
 config :demo, DemoWeb.Endpoint, server: true
+# Compiles the sandbox plug of the endpoint and Fluffy's hook of the LiveViews, so the browser's requests and LiveViews
+# use the test's database connection.
+config :demo, sql_sandbox: true
 
-config :fluffy, endpoint: DemoWeb.Endpoint
+# The LiveView socket gets the sandbox metadata through the `user-agent` header, which is in its `connect_info`.
+config :fluffy, Fluffy.Sandbox, header: "user-agent"
+config :fluffy, ecto_repos: [Demo.Repo], endpoint: DemoWeb.Endpoint
 
 config :phoenix, :plug_init_mode, :runtime
 
