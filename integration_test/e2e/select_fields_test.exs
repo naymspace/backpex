@@ -57,7 +57,7 @@ defmodule Backpex.E2E.SelectFieldsTest do
       |> press_sequentially(combobox_search("Users"), "bo")
       |> assert(count(options("Users"), 1))
       |> click(option("Users", "Bob"))
-      |> assert_has(combobox("Users Bob"))
+      |> assert_has(combobox("Users Bob", exact: true))
       |> press(combobox_search("Users"), "Escape")
       |> assert_has(combobox("Users", expanded: false))
       |> fill(by_label("Text"), "Hello")
@@ -87,7 +87,7 @@ defmodule Backpex.E2E.SelectFieldsTest do
       |> press_sequentially(combobox_search("Tags"), "Topic 12")
       |> assert(count(options("Tags"), 1))
       # The selected tag is not among the search results, but stays selected.
-      |> assert_has(combobox("Tags Topic 01"))
+      |> assert_has(combobox("Tags Topic 01", exact: true))
       |> click(option("Tags", "Topic 12"))
       |> assert(count(badges("resource-form_tags"), 2))
       |> press(combobox_search("Tags"), "Escape")
@@ -117,7 +117,7 @@ defmodule Backpex.E2E.SelectFieldsTest do
       |> press_sequentially(combobox_search("Author"), "car")
       |> assert(count(options("Author"), 1))
       |> click(option("Author", "Carl"))
-      |> assert_has(combobox("Author Carl", expanded: false))
+      |> assert_has(combobox("Author Carl", expanded: false, exact: true))
       |> click(button("Save", exact: true))
       |> assert(page_path(~p"/admin/post-relation-options"))
 
@@ -130,7 +130,7 @@ defmodule Backpex.E2E.SelectFieldsTest do
       session
       |> visit(~p"/admin/addresses/new")
       # Without a prompt it selects its first option, like a native select.
-      |> assert_has(combobox("Country Germany"))
+      |> assert_has(combobox("Country Germany", exact: true))
       |> refute_has(by_css("#resource-form_country [data-part=clear]"))
       |> fill(by_label("Street Name"), "Main Street 1")
       |> fill(by_label("Zip Code"), "12345")
@@ -140,7 +140,7 @@ defmodule Backpex.E2E.SelectFieldsTest do
       |> press_sequentially(combobox_search("Country"), "can")
       |> assert(count(options("Country"), 1))
       |> press(combobox_search("Country"), "Enter")
-      |> assert_has(combobox("Country Canada", expanded: false))
+      |> assert_has(combobox("Country Canada", expanded: false, exact: true))
       |> click(button("Save", exact: true))
       |> assert(page_path(~p"/admin/addresses"))
 
@@ -275,7 +275,7 @@ defmodule Backpex.E2E.SelectFieldsTest do
       |> assert(count(options("Address"), 1))
       |> click(option("Address", "Oak Street"))
       # The popup closes, the modal stays open.
-      |> assert_has(combobox("Address Oak Street", expanded: false))
+      |> assert_has(combobox("Address Oak Street", expanded: false, exact: true))
       |> assert_has(@modal)
       |> click(button("Apply"))
       |> assert_has(by_role(:cell, "Oak Street"))
@@ -298,7 +298,7 @@ defmodule Backpex.E2E.SelectFieldsTest do
       |> press_sequentially(combobox_search("Address"), "pine")
       |> assert(count(options("Address"), 1))
       |> click(option("Address", "Pine Street"))
-      |> assert_has(combobox("Address Pine Street"))
+      |> assert_has(combobox("Address Pine Street", exact: true))
       |> assert_has(@modal)
       |> click(button("Apply"))
       |> assert_has(by_role(:cell, "Pine Street"))
@@ -320,12 +320,12 @@ defmodule Backpex.E2E.SelectFieldsTest do
       |> click(option("Users", "#{user.first_name} #{user.last_name}"))
       |> assert(count(rows, 1))
       # The control of the filter shows the number of selected values, not a badge for each.
-      |> assert_has(combobox("Users 1 selected", expanded: true))
+      |> assert_has(combobox("Users 1 selected", expanded: true, exact: true))
       |> refute_has(badges("filter-form_user_id"))
       |> assert_has(button("Filters", expanded: true))
       |> click(option("Users", "#{other_user.first_name} #{other_user.last_name}"))
       |> assert(count(rows, 2))
-      |> assert_has(combobox("Users 2 selected"))
+      |> assert_has(combobox("Users 2 selected", exact: true))
       |> assert(
         page_url(fn url ->
           query = URI.decode(url.query)

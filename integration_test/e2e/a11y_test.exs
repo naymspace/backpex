@@ -81,7 +81,7 @@ defmodule Backpex.E2E.A11yTest do
     |> press(combobox("Users"), "Enter")
     |> assert(count(options("Users"), 3))
     |> click(options("Users") |> first())
-    |> assert_has(combobox("Users 1 selected"))
+    |> assert_has(combobox("Users 1 selected", exact: true))
     |> assert_a11y()
     |> Keyboard.press("Escape")
     |> press(combobox("Category"), "Enter")
