@@ -214,7 +214,10 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: playwright-cache
         with:
-          path: ~/.cache/ms-playwright
+          # The browsers, and the Node.js and playwright-core that playwright_ex downloads to run the Playwright driver
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/playwright
           key: ${{ runner.os }}-${{ env.RUNNER_IMAGE }}-playwright-${{ env.PLAYWRIGHT_VERSION }}
           restore-keys: |
             ${{ runner.os }}-${{ env.RUNNER_IMAGE }}-playwright-
@@ -364,7 +367,10 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: playwright-cache
         with:
-          path: ~/.cache/ms-playwright
+          # The browsers, and the Node.js and playwright-core that playwright_ex downloads to run the Playwright driver
+          path: |
+            ~/.cache/ms-playwright
+            ~/.cache/playwright
           key: ${{ runner.os }}-${{ env.RUNNER_IMAGE }}-playwright-${{ matrix.browser }}-${{ env.PLAYWRIGHT_VERSION }}
 
       - name: Install node dependencies
@@ -536,7 +542,11 @@ jobs:
             uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
             id: playwright-cache
             with:
-              path: ~/.cache/ms-playwright
+              # The browsers, and the Node.js and playwright-core that playwright_ex downloads to run the Playwright
+              # driver
+              path: |
+                ~/.cache/ms-playwright
+                ~/.cache/playwright
               key: ${{ runner.os }}-${{ env.RUNNER_IMAGE }}-playwright-${{ env.PLAYWRIGHT_VERSION }}
               restore-keys: |
                 ${{ runner.os }}-${{ env.RUNNER_IMAGE }}-playwright-

@@ -63,8 +63,8 @@ File.rm_rf!(Backpex.Test.Uploads.dir())
 Ecto.Migrator.run(Repo, Path.join(repo_config[:priv], "migrations"), :up, all: true, log: false)
 Sandbox.mode(Repo, :manual)
 
-# The browser tests are tagged `:e2e` and need a browser (`bun run e2e:install`, or `mix playwright.install firefox`
-# for `PW_BROWSER=firefox`) and the assets of `bun run e2e:assets`. They only run with `mix test --only e2e` or
+# The browser tests are tagged `:e2e` and need a browser (`bun run e2e:install`, or `MIX_ENV=test mix playwright.install
+# firefox` for `PW_BROWSER=firefox`) and the assets of `bun run e2e:assets`. They only run with `mix test --only e2e` or
 # `--include e2e`.
 ExUnit.configure(exclude: [e2e: true])
 ExUnit.start(capture_log: true)

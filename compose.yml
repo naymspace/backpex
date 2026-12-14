@@ -19,6 +19,8 @@ services:
     volumes:
       - .:/opt/app
       - playwright-cache:/root/.cache/ms-playwright
+      # Node.js and playwright-core, which playwright_ex downloads to run the Playwright driver
+      - playwright-driver-cache:/root/.cache/playwright
     ports:
       - ${APP_HOST_PORT:-0}:4000
       - ${LIVE_DEBUGGER_HOST_PORT:-0}:4007
@@ -40,3 +42,5 @@ services:
 volumes:
   playwright-cache:
     name: backpex-playwright-cache
+  playwright-driver-cache:
+    name: backpex-playwright-driver-cache
