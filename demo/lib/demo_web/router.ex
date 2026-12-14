@@ -33,11 +33,7 @@ defmodule DemoWeb.Router do
 
     backpex_routes()
 
-    # In the browser tests, `Fluffy.Sandbox` lets the LiveViews use the test's database connection.
-    live_session :default,
-      on_mount:
-        if(Application.compile_env(:demo, :sql_sandbox), do: [Fluffy.Sandbox], else: []) ++
-          [Sentry.LiveViewHook, Backpex.InitAssigns] do
+    live_session :default, on_mount: [DemoWeb.SandboxHook, Sentry.LiveViewHook, Backpex.InitAssigns] do
       live_resources "/users", UserLive
       live_resources "/products", ProductLive
       live_resources "/invoices", InvoiceLive, only: [:index]
