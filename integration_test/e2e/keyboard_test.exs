@@ -5,82 +5,78 @@ defmodule Backpex.E2E.KeyboardTest do
   alias Backpex.Test.Repo
 
   describe "filters" do
-    test "applies a filter preset with the keyboard", %{conn: conn} do
+    test "applies a filter preset with the keyboard", %{session: session} do
       insert_list(3, :post)
 
-      conn
+      session
       |> visit(~p"/admin/posts")
-      |> assert_has("body .phx-connected")
-      |> press("#filter-dropdown-trigger", "Enter")
-      |> assert_has("#filter-dropdown-menu button", text: "Over 100")
-      |> press(~s|input[name="filters[likes][end]"]|, tab_key())
-      |> assert_has("button[type=button]:focus", text: "Over 100")
-      |> press("button:focus", "Enter")
-      |> assert_has(~s|button[aria-label="Clear Likes filter"]|)
-      |> evaluate("decodeURIComponent(window.location.search)", fn search ->
-        assert search =~ "filters[likes][start]=100"
-      end)
+      |> press(button("Filters"), "Enter")
+      |> assert_has(button("Over 100"))
+      |> press(by_role(:spinbutton, "To"), tab_key())
+      |> assert(focused(button("Over 100")))
+      |> press(button("Over 100"), "Enter")
+      |> assert_has(button("Clear Likes filter"))
+      |> assert(page_path(~p"/admin/posts", params: %{"filters[likes][start]" => "100"}))
     end
   end
 
   describe "has many combobox" do
-    test "keeps the options of the closed popup out of the tab order", %{conn: conn} do
+    test "keeps the options of the closed popup out of the tab order", %{session: session} do
       insert_list(3, :tag)
-      focus_in_popup = "document.activeElement.closest('#resource-form_tags-popup') !== null"
+      focus_in_popup = by_css("#resource-form_tags-popup :focus")
 
-      conn
+      session
       |> visit(~p"/admin/posts/new")
-      |> assert_has("body .phx-connected")
-      |> assert_has("#resource-form_tags-trigger[aria-expanded=false]")
-      |> press("#resource-form_tags-trigger", tab_key())
-      |> evaluate(focus_in_popup, &refute/1)
-      |> press("#resource-form_tags-trigger", "Enter")
-      |> assert_has("#resource-form_tags-trigger[aria-expanded=true]")
-      |> assert_has("#resource-form_tags-search:focus")
-      |> evaluate(focus_in_popup, &assert/1)
-      |> press("#resource-form_tags-search", "Escape")
-      |> assert_has("#resource-form_tags-trigger[aria-expanded=false]")
-      |> assert_has("#resource-form_tags-trigger:focus")
-      |> press("#resource-form_tags-trigger", tab_key())
-      |> evaluate(focus_in_popup, &refute/1)
+      |> assert_has(combobox("Tags", expanded: false))
+      |> press(combobox("Tags"), tab_key())
+      |> assert(count(focus_in_popup, 0))
+      |> press(combobox("Tags"), "Enter")
+      |> assert_has(combobox("Tags", expanded: true))
+      |> assert(focused(combobox_search("Tags")))
+      |> assert(count(focus_in_popup, 1))
+      |> press(combobox_search("Tags"), "Escape")
+      |> assert_has(combobox("Tags", expanded: false))
+      |> assert(focused(combobox("Tags")))
+      |> press(combobox("Tags"), tab_key())
+      |> assert(count(focus_in_popup, 0))
     end
 
-    test "selects and deselects all options with the keyboard", %{conn: conn} do
+    test "selects and deselects all options with the keyboard", %{session: session} do
       insert_list(3, :tag)
-      selected_tags = "#has-many-tags [data-part=badge]"
+      selected_tags = by_css("#has-many-tags [data-part=badge]")
+      select_all = button("Select all", exact: true)
+      deselect_all = button("Deselect all", exact: true)
 
-      # "Select all" sends an event to the server, so the LiveView has to be connected before the key presses. The focus
-      # assertions retry, since the buttons are patched after each event. The button is above the search input.
-      conn
+      # "Select all" sends an event to the server. The focus assertions retry, since the buttons are patched after each
+      # event. The button is above the search input.
+      session
       |> visit(~p"/admin/posts/new")
-      |> assert_has("body .phx-connected")
-      |> press("#resource-form_tags-trigger", "Enter")
-      |> assert_has("#resource-form_tags-search:focus")
-      |> press("#resource-form_tags-search", "Shift+" <> tab_key())
-      |> assert_has("#has-many-tags button:focus", text: "Select all", exact: true)
-      |> press("#has-many-tags button:has-text('Select all')", "Enter")
-      |> assert_has(selected_tags, count: 3)
-      |> assert_has("#has-many-tags button:focus", text: "Deselect all", exact: true)
-      |> press("#has-many-tags button:has-text('Deselect all')", "Space")
+      |> press(combobox("Tags"), "Enter")
+      |> assert(focused(combobox_search("Tags")))
+      |> press(combobox_search("Tags"), "Shift+" <> tab_key())
+      |> assert(focused(select_all))
+      |> press(select_all, "Enter")
+      |> assert(count(selected_tags, 3))
+      |> assert(focused(deselect_all))
+      |> press(deselect_all, "Space")
       |> refute_has(selected_tags)
-      |> assert_has("#has-many-tags button:focus", text: "Select all", exact: true)
-      |> assert_has("#resource-form_tags-trigger[aria-expanded=true]")
+      |> assert(focused(select_all))
+      |> assert_has(combobox("Tags", expanded: true))
     end
 
-    test "selects an option with the keyboard and saves it", %{conn: conn} do
+    test "selects an option with the keyboard and saves it", %{session: session} do
       [tag | _tags] = Enum.map(~w[Alpha Beta Gamma], &insert(:tag, name: &1))
       post = insert(:post, tags: [])
 
-      conn
+      session
       |> visit(~p"/admin/posts/#{post.id}/edit")
-      |> assert_has("body .phx-connected")
-      |> press("#resource-form_tags-trigger", "ArrowDown")
-      |> assert_has("#resource-form_tags-listbox [role=option][data-active]", text: "Alpha", exact: true)
-      |> press("#resource-form_tags-search", "Enter")
-      |> assert_has("#has-many-tags [data-part=badge-label]", text: "Alpha", exact: true)
-      |> press("#resource-form_tags-search", "Escape")
-      |> click("#form-action-save")
-      |> assert_path(~p"/admin/posts")
+      |> press(combobox("Tags"), "ArrowDown")
+      |> assert(attribute(option("Tags", "Alpha"), "data-active", ""))
+      |> press(combobox_search("Tags"), "Enter")
+      |> assert_has(combobox("Tags Alpha", exact: true))
+      |> press(combobox_search("Tags"), "Escape")
+      |> click(button("Save", exact: true))
+      |> assert(page_path(~p"/admin/posts"))
 
       assert [%{id: id}] = post |> Repo.preload(:tags, force: true) |> Map.fetch!(:tags)
       assert id == tag.id
@@ -88,30 +84,29 @@ defmodule Backpex.E2E.KeyboardTest do
   end
 
   describe "inline crud" do
-    test "removes rows with the keyboard", %{conn: conn} do
+    test "removes rows with the keyboard", %{session: session} do
       short_links = [
         build(:short_link, url: "https://example.com/first"),
         build(:short_link, url: "https://example.com/second")
       ]
 
       product = insert(:product, short_links: short_links)
-      url_input = fn index -> "input[type=text][name='change[short_links][#{index}][url]']" end
+      target_urls = by_role(:textbox, "Short Links Target URL")
 
-      conn
+      session
       |> visit(~p"/admin/products/#{product.id}/edit")
-      |> assert_has("body .phx-connected")
-      |> press(url_input.(0), tab_key())
-      |> evaluate("document.activeElement.getAttribute('aria-label')", &assert(&1 == "Delete entry 1"))
-      |> press("button[aria-label='Delete entry 1']", "Enter")
-      |> refute_has(url_input.(1))
-      |> assert_has(url_input.(0), value: "https://example.com/second")
-      |> evaluate("document.activeElement.getAttribute('aria-label')", &assert(&1 == "Delete entry 1"))
-      |> press("button[aria-label='Delete entry 1']", "Space")
-      |> refute_has(url_input.(0))
-      |> evaluate("document.activeElement.getAttribute('aria-label')", &assert(&1 == "Add entry"))
+      |> press(first(target_urls), tab_key())
+      |> assert(focused(button("Delete entry 1")))
+      |> press(button("Delete entry 1"), "Enter")
+      |> assert(count(target_urls, 1))
+      |> assert(value(target_urls, "https://example.com/second"))
+      |> assert(focused(button("Delete entry 1")))
+      |> press(button("Delete entry 1"), "Space")
+      |> assert(count(target_urls, 0))
+      |> assert(focused(by_role(:checkbox, "Add entry")))
       |> assert_a11y()
-      |> click_button("Save")
-      |> assert_path(~p"/admin/products")
+      |> click(button("Save"))
+      |> assert(page_path(~p"/admin/products"))
 
       assert %{short_links: []} = Product |> Repo.get!(product.id) |> Repo.preload(:short_links)
     end

@@ -1,6 +1,8 @@
 defmodule Backpex.E2E.InlineCRUDTest do
   use Backpex.E2ECase, async: true
 
+  import Fluffy.Playwright, only: [evaluate: 2, evaluate: 3]
+
   alias Backpex.Test.User.EmergencyContact
   alias Backpex.Test.User.WebLink
 
@@ -39,107 +41,90 @@ defmodule Backpex.E2E.InlineCRUDTest do
   """
 
   describe "at the width of a phone" do
-    @describetag browser_context_opts: [viewport: %{width: 375, height: 812}]
+    @describetag Playwright.Test.use(viewport: %{width: 375, height: 812})
 
-    test "the form stacks the child fields of an entry at the width of the field", %{conn: conn} do
+    test "the form stacks the child fields of an entry at the width of the field", %{session: session} do
       user = insert(:user, web_links: [%WebLink{label: "Blog", url: "https://example.com/", platform: "website"}])
 
-      conn
-      |> visit(~p"/admin/users/#{user.id}/edit")
-      |> assert_has("body .phx-connected")
-      |> evaluate(@input_boxes, [is_function: true, arg: "web_links"], &assert_stacked/1)
-      |> evaluate(@input_boxes, [is_function: true, arg: "social_links"], &assert_stacked/1)
-      |> evaluate(@input_boxes, [is_function: true, arg: "emergency_contact"], &assert_stacked/1)
+      session = visit(session, ~p"/admin/users/#{user.id}/edit")
+
+      for field <- ~w(web_links social_links emergency_contact) do
+        session |> evaluate(@input_boxes, field) |> assert_stacked()
+      end
     end
 
-    test "the show page stacks the child fields of an entry under their labels", %{conn: conn} do
+    test "the show page stacks the child fields of an entry under their labels", %{session: session} do
       user = insert(:user, web_links: [%WebLink{label: "Blog", url: "https://example.com/", platform: "website"}])
 
-      conn
+      session
       |> visit(~p"/admin/users/#{user.id}/show")
-      |> assert_has("body .phx-connected")
-      |> evaluate(
-        @text_boxes,
-        [
-          is_function: true,
-          arg: ["Web links", ["Label", "Blog", "URL", "https://example.com/", "Platform", "Website"]]
-        ],
-        &assert_stacked_texts/1
-      )
+      |> evaluate(@text_boxes, ["Web links", ["Label", "Blog", "URL", "https://example.com/", "Platform", "Website"]])
+      |> assert_stacked_texts()
     end
 
     # `Backpex.Test.UserRelationOptionsLive` sets `layout: :table` for `social_links`.
-    test "the form keeps the table layout that the field sets", %{conn: conn} do
+    test "the form keeps the table layout that the field sets", %{session: session} do
       user = insert(:user)
 
-      conn
+      session
       |> visit(~p"/admin/user-relation-options/#{user.id}/edit")
-      |> assert_has("body .phx-connected")
-      |> evaluate(@input_boxes, [is_function: true, arg: "social_links"], &assert_side_by_side/1)
+      |> evaluate(@input_boxes, "social_links")
+      |> assert_side_by_side()
     end
   end
 
   describe "at the width of a desktop" do
-    @describetag browser_context_opts: [viewport: %{width: 1280, height: 800}]
+    @describetag Playwright.Test.use(viewport: %{width: 1280, height: 800})
 
-    test "the form shows the child fields of an entry side by side under a header", %{conn: conn} do
+    test "the form shows the child fields of an entry side by side under a header", %{session: session} do
       user = insert(:user)
 
-      conn
-      |> visit(~p"/admin/users/#{user.id}/edit")
-      |> assert_has("body .phx-connected")
-      |> evaluate(@input_boxes, [is_function: true, arg: "social_links"], &assert_side_by_side/1)
-      |> assert_has("[aria-hidden=true]", text: "URL")
+      session = visit(session, ~p"/admin/users/#{user.id}/edit")
+      session |> evaluate(@input_boxes, "social_links") |> assert_side_by_side()
+      # The header repeats the labels of the child fields for sighted users only.
+      assert_has(session, by_css("[aria-hidden=true]") |> filter(has_text: "URL"))
     end
 
-    test "the index shows the child fields of an entry side by side", %{conn: conn} do
+    test "the index shows the child fields of an entry side by side", %{session: session} do
       insert(:user)
 
-      conn
+      session
       |> visit(~p"/admin/users")
-      |> assert_has("body .phx-connected")
-      |> evaluate(
-        """
-        () => ['Website', 'https://example.com/'].map(text => {
-          const element = [...document.querySelectorAll('tbody td *')]
-            .find(element => element.children.length === 0 && element.textContent.trim() === text)
-          return { top: element.getBoundingClientRect().top }
-        })
-        """,
-        [is_function: true],
-        &assert_side_by_side/1
-      )
+      |> evaluate("""
+      () => ['Website', 'https://example.com/'].map(text => {
+        const element = [...document.querySelectorAll('tbody td *')]
+          .find(element => element.children.length === 0 && element.textContent.trim() === text)
+        return { top: element.getBoundingClientRect().top }
+      })
+      """)
+      |> assert_side_by_side()
     end
 
     # `Backpex.Test.UserRelationOptionsLive` sets `layout: :stacked` for `emergency_contact`.
-    test "the index keeps the stacked layout that the field sets", %{conn: conn} do
+    test "the index keeps the stacked layout that the field sets", %{session: session} do
       insert(:user, emergency_contact: %EmergencyContact{name: "Ada", phone: "0123"})
 
-      conn
+      session
       |> visit(~p"/admin/user-relation-options")
-      |> assert_has("body .phx-connected")
-      |> evaluate(
-        """
-        () => ['Name', 'Ada', 'Phone', '0123'].map(text => {
-          const box = [...document.querySelectorAll('tbody td *')]
-            .find(element => element.children.length === 0 && element.checkVisibility() && element.textContent.trim() === text)
-            .getBoundingClientRect()
-          return { width: box.width, top: box.top, bottom: box.bottom }
-        })
-        """,
-        [is_function: true],
-        &assert_stacked_texts/1
-      )
+      |> evaluate("""
+      () => ['Name', 'Ada', 'Phone', '0123'].map(text => {
+        const box = [...document.querySelectorAll('tbody td *')]
+          .find(element => element.children.length === 0 && element.checkVisibility() && element.textContent.trim() === text)
+          .getBoundingClientRect()
+        return { width: box.width, top: box.top, bottom: box.bottom }
+      })
+      """)
+      |> assert_stacked_texts()
     end
 
     # `Backpex.Test.UserRelationOptionsLive` sets `layout: :stacked` for `emergency_contact`.
-    test "the form keeps the stacked layout that the field sets", %{conn: conn} do
+    test "the form keeps the stacked layout that the field sets", %{session: session} do
       user = insert(:user)
 
-      conn
+      session
       |> visit(~p"/admin/user-relation-options/#{user.id}/edit")
-      |> assert_has("body .phx-connected")
-      |> evaluate(@input_boxes, [is_function: true, arg: "emergency_contact"], &assert_stacked/1)
+      |> evaluate(@input_boxes, "emergency_contact")
+      |> assert_stacked()
     end
   end
 
