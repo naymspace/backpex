@@ -26,6 +26,7 @@ defmodule Backpex.LiveResource.IndexTest do
     def config(:primary_key), do: :id
     def pubsub, do: [server: Backpex.LiveResource.IndexTest.PubSub, topic: "index_test"]
     def broadcast_topics(_item), do: ["index_test"]
+    def metrics, do: []
 
     def can?(assigns, action, _item) do
       send(self(), {:can?, action, assigns})
@@ -281,6 +282,38 @@ defmodule Backpex.LiveResource.IndexTest do
   defmodule VisibleFilter do
     @moduledoc false
     def can?(assigns), do: Map.get(assigns, :show_filter, false)
+  end
+
+  defmodule UpdatedMetricsLive do
+    @moduledoc false
+    def config(:adapter), do: StubAdapter
+    def config(:primary_key), do: :id
+    def config(:persist), do: []
+    def adapter_config(:schema), do: nil
+    def filters(_assigns), do: []
+    def metrics, do: [balance: %{module: Backpex.LiveResource.IndexTest.DataMetric, label: "Balance"}]
+  end
+
+  describe "handle_info/2 with an updated item" do
+    test "shows the updated item on the page and gets the data of the metrics again" do
+      item = %{id: 1, title: "Before"}
+      updated_item = %{id: 1, title: "After"}
+
+      socket =
+        socket(UpdatedMetricsLive, item, %{
+          stub_records: %{1 => updated_item},
+          metric_visibility: %{},
+          metrics: [],
+          query_options: %{},
+          filter_values: %{status: ["open"]}
+        })
+
+      assert {:noreply, %{assigns: assigns}} = Index.handle_info({"backpex:updated", updated_item}, socket)
+
+      assert assigns.items == [updated_item]
+      assert [balance: %{data: {:balance, %{status: ["open"]}}}] = assigns.metrics
+      assert_received {:metric_data, %{label: "Balance"}, _assigns}
+    end
   end
 
   defmodule FilterLive do
