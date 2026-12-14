@@ -220,7 +220,7 @@ The tests find the port of the database with `docker compose port`. Set `DB_HOST
 INTEGRATION_TESTS=false mix test
 ```
 
-The browser tests run with [Playwright](https://playwright.dev), which needs Node.js, and are excluded by default:
+The browser tests run with [Playwright](https://playwright.dev) through [Fluffy](https://hexdocs.pm/fluffy) and are excluded by default:
 
 ```bash
 bun install
@@ -232,7 +232,7 @@ mix test --only e2e
 They run in Chromium. CI runs them in Firefox and WebKit as well; to do the same, install the browser and name it in `PW_BROWSER`:
 
 ```bash
-bun x playwright install firefox webkit
+MIX_ENV=test mix playwright.install firefox webkit
 ```
 
 ```bash

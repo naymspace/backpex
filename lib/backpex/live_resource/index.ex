@@ -662,7 +662,13 @@ defmodule Backpex.LiveResource.Index do
         |> assign_field_index_assigns()
         |> assign(:selected_items, replace.(socket.assigns.selected_items))
         |> update(:row_action_items, &(&1 && replace.(&1)))
+        |> refresh_metrics()
     end
+  end
+
+  # The update may have changed the values the metrics aggregate, though the rows and their count stayed.
+  defp refresh_metrics(%{assigns: %{live_resource: live_resource}} = socket) do
+    if live_resource.metrics() == [], do: socket, else: maybe_assign_metrics(socket)
   end
 
   defp drop_index_edits(socket, primary_value) do

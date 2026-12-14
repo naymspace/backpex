@@ -27,16 +27,8 @@ alias Backpex.Test.Translator
       {"5432", nil}
   end
 
-# The browser tests run in Chromium unless `PW_BROWSER` names another browser. The default pool launches its browsers
-# with its own `browser` option, so the pool gets it as well.
-browser =
-  Map.fetch!(
-    %{"chromium" => :chromium, "firefox" => :firefox, "webkit" => :webkit},
-    System.get_env("PW_BROWSER", "chromium")
-  )
-
-# Port 0 lets the OS pick a free port, so several checkouts can run their tests at the same time. `test_helper.exs` hands
-# the actual port to `phoenix_test`.
+# Port 0 lets the OS pick a free port, so several checkouts can run their tests at the same time. Fluffy takes the
+# actual port from the running endpoint.
 config :backpex, Endpoint,
   adapter: Bandit.PhoenixAdapter,
   http: [ip: {127, 0, 0, 1}, port: 0],
@@ -67,6 +59,9 @@ config :backpex,
   translator_function: {Translator, :translate},
   error_translator_function: {Translator, :translate}
 
+config :fluffy, Fluffy.Sandbox, header: "user-agent"
+config :fluffy, ecto_repos: [Repo], endpoint: Endpoint
+
 # The test helpers start ExUnit with `capture_log: true`, so the log of a test, like a LiveView crash report, is only
 # printed when the test fails.
 config :logger, :level, :warning
@@ -82,22 +77,12 @@ config :phoenix, :plug_init_mode, :runtime
 
 config :phoenix_test,
   endpoint: Endpoint,
-  otp_app: :backpex,
-  playwright: [
-    assets_dir: "./",
-    browser: browser,
-    browser_pools: [[id: :default_pool, browser: browser]],
-    browser_launch_timeout: 10_000,
-    # A test module keeps its browser until its last test has run, and the pool has fewer browsers than ExUnit runs
-    # modules at once (half the cores, against twice the cores). The other modules wait in `setup_all` for a browser,
-    # for as long as the modules before them take. With the default of one minute they failed as soon as two modules
-    # each took longer than that, as in WebKit on CI. ExUnit's `timeout` ends every test, so no browser is kept forever.
-    browser_pool_checkout_timeout: :infinity,
-    # Firefox and WebKit often took longer than the default 2 seconds on CI to open a page or show an element.
-    timeout: if(browser == :chromium, do: 2_000, else: 5_000),
-    # The first page of a browser takes much longer than the later ones: in WebKit on CI, the first test of each browser
-    # spent 1 to 4 seconds on opening its page and sometimes more than `timeout`, every later test less than 1 second.
-    browser_page_opts: [timeout: 15_000],
-    trace: System.get_env("PW_TRACE", "false") in ~w(t true),
-    trace_dir: "tmp/e2e/traces"
-  ]
+  otp_app: :backpex
+
+# The browser tests run in Chromium unless `PW_BROWSER` names another browser (`firefox`, `webkit`). Playwright Test's
+# defaults are enough for all of them: an assertion waits up to 5 seconds; opening a context or page and an action have
+# no limit but the test's ExUnit timeout; a module waits in `setup_all` for a browser of the pool without a limit.
+config :playwright, :test,
+  browser_name: System.get_env("PW_BROWSER", "chromium"),
+  trace: if(System.get_env("PW_TRACE", "false") in ~w(t true), do: :on, else: :off),
+  output_dir: "tmp/e2e/traces"

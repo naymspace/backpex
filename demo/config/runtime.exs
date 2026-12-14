@@ -47,7 +47,9 @@ config :sentry,
   environment_name: get_env("SENTRY_ENV", "local")
 
 if config_env() == :test do
-  config :demo, Demo.Repo, database: "test"
+  # Each async test owns a connection of the sandbox for as long as it runs, and ExUnit runs twice as many tests at
+  # once as there are schedulers.
+  config :demo, Demo.Repo, database: "test", pool_size: System.schedulers_online() * 2
 
   config :demo, DemoWeb.Endpoint,
     http: [port: 4002],
