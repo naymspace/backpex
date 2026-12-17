@@ -18,8 +18,8 @@ When the user wants to add a filter:
 | Module | Use for | Options |
 |--------|---------|---------|
 | `Backpex.Filters.Boolean` | Checkboxes, one predicate each (published yes/no) | `options:` (required), a list of `%{label, key, predicate}` maps or a function that receives the assigns |
-| `Backpex.Filters.Select` | Single-value dropdown | `options:` (required), a list of `{label, value}` tuples or a function that receives the assigns; `prompt:` |
-| `Backpex.Filters.MultiSelect` | Multi-value dropdown with checkboxes | `options:` (required) and `prompt:`, as for Select |
+| `Backpex.Filters.Select` | Single-value select | `options:` (required), a list of `{label, value}` tuples or a function that receives the assigns; `prompt:`, `searchable:` |
+| `Backpex.Filters.MultiSelect` | Select for multiple values | `options:` (required), `prompt:` and `searchable:`, as for Select |
 | `Backpex.Filters.Range` | Date, datetime, or number ranges | `type:` (required): `:date`, `:datetime` or `:number` |
 | Custom module | Anything else | Its own `:config_schema`, see Custom Filter |
 
@@ -147,6 +147,8 @@ defmodule MyAppWeb.Filters.CategorySelect do
 end
 ```
 
+`Select` and `MultiSelect` render a select without a search input. Set `searchable: true` (in a module: `def searchable, do: true` with `@impl Backpex.Filters.Select`) for a combobox with a search input, e.g. when the options come from a table that grows. It never depends on the number of options.
+
 ```elixir
 # in filters/0
 category_id: %{module: MyAppWeb.Filters.CategorySelect, label: "Post category"}
@@ -242,6 +244,8 @@ def condition({field, _config}, value, _assigns) do
   Backpex.Expr.native(Backpex.Adapters.Ecto, dynamic([x], fragment("lower(?)", field(x, ^field)) == ^value))
 end
 ```
+
+Backpex validates these keys when the index view loads; any other key in a preset raises a configuration error. Further keys of the map are passed on to the filter module, which can declare them with `config_schema/0` to have them validated strictly.
 
 ## Conventions
 

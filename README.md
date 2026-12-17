@@ -134,7 +134,7 @@ Prefer to set it up by hand? Add Backpex to your dependencies and follow the sam
 ```elixir
 def deps do
   [
-    {:backpex, "~> 0.23"}
+    {:backpex, "~> 0.25"}
   ]
 end
 ```

@@ -72,8 +72,11 @@ defmodule Backpex.Adapters.Ecto do
   ## Search
 
   Searchable fields are compared to the search string with `ilike`. Columns that are not strings, such as numbers or
-  dates, and computed values are cast to text first. A field can return its own condition with
-  `c:Backpex.Field.search_condition/3`.
+  dates, and computed values are cast to text first. The characters `%`, `_` and `\\` in a search match literally. A
+  field can return its own condition with `c:Backpex.Field.search_condition/3`.
+
+  The options of association fields can also be searched by a virtual field that the `:options_query` of the field
+  fills with `select_merge`.
 
   ## `adapter_config`
 
@@ -301,7 +304,7 @@ defmodule Backpex.Adapters.Ecto do
   defp keep_options_limit(ecto_query, _queryable, %Query{filter: nil}), do: ecto_query
 
   defp keep_options_limit(ecto_query, queryable, _query) do
-    primary_key = get_primary_key_field(queryable)
+    primary_key = queryable |> schema_module() |> get_primary_key_field()
 
     option_keys =
       ecto_query
@@ -312,10 +315,8 @@ defmodule Backpex.Adapters.Ecto do
     from(option in queryable, where: field(option, ^primary_key) in subquery(option_keys))
   end
 
-  defp string_field?(nil = _queryable, _field_name), do: false
-
   defp string_field?(queryable, field_name) do
-    case queryable.__schema__(:type, field_name) do
+    case schema_module(queryable).__schema__(:type, field_name) do
       nil -> false
       type -> Ecto.Type.type(type) == :string
     end
@@ -348,7 +349,8 @@ defmodule Backpex.Adapters.Ecto do
       if foreign_key_violation?(error), do: {:error, :foreign_key_violation}, else: reraise(error, __STACKTRACE__)
   end
 
-  defp foreign_key_violation?(%Postgrex.Error{postgres: %{code: :foreign_key_violation}}), do: true
+  # `Postgrex.Error` is matched as a map, so Backpex compiles in an app without the optional `postgrex`.
+  defp foreign_key_violation?(%{__struct__: Postgrex.Error, postgres: %{code: :foreign_key_violation}}), do: true
   defp foreign_key_violation?(%Ecto.ConstraintError{type: :foreign_key}), do: true
   defp foreign_key_violation?(_error), do: false
 
@@ -602,9 +604,19 @@ defmodule Backpex.Adapters.Ecto do
     |> maybe_options_query(%{options_query: Map.get(query.native, :options_query)}, assigns)
     |> Ecto.Queryable.to_query()
     |> keep_options_limit(queryable, query)
+    |> name_root(queryable |> schema_module() |> name_by_schema())
     |> preload(^preloads(queryable, query.load))
     |> apply_query(query, queryable, expressions)
   end
+
+  # The first binding of related items is named after their schema, like the one of the items of a resource, so a native
+  # expression of a computed value can refer to it in both. It is named after the `:options_query` ran, which may name
+  # the first binding itself or give the name to a join. The query then keeps its names.
+  defp name_root(%Ecto.Query{from: %{as: nil}} = ecto_query, name) do
+    if has_named_binding?(ecto_query, name), do: ecto_query, else: from(ecto_query, as: ^name)
+  end
+
+  defp name_root(ecto_query, _name), do: ecto_query
 
   defp apply_query(ecto_query, %Query{} = query, schema, expressions) do
     # Further expressions read their aggregates for all items of the query.
@@ -716,7 +728,7 @@ defmodule Backpex.Adapters.Ecto do
   defp search_targets(ecto_query, %Query{search: %{targets: []}}, _schema, _joined), do: ecto_query
 
   defp search_targets(ecto_query, %Query{search: %{term: term, targets: targets}} = query, schema, joined) do
-    pattern = "%#{term}%"
+    pattern = Where.pattern(:contains, term)
 
     # A field contains the term, any other target is a condition of its own.
     {conditions, ecto_query} =
@@ -737,15 +749,43 @@ defmodule Backpex.Adapters.Ecto do
   # Searches the column of a ref, cast to text unless it is a string, or a computed value as text.
   defp ref_search(ecto_query, query, %Ref{path: path, name: name} = ref, schema, pattern, joined) do
     case resolve(ecto_query, query, ref, joined) do
-      {:column, {ecto_query, column}} ->
-        if string_field?(path_queryable(schema, path), name),
-          do: {dynamic(ilike(^column, ^pattern)), ecto_query},
-          else: {dynamic(ilike(fragment("CAST(? AS TEXT)", ^column), ^pattern)), ecto_query}
+      {:column, {joined_query, column}} ->
+        cond do
+          path == [] and query.from != [] and not column?(schema, name) ->
+            {selected_search(ecto_query, schema, name, pattern), ecto_query}
+
+          string_field?(path_queryable(schema, path), name) ->
+            {dynamic(ilike(^column, ^pattern)), joined_query}
+
+          true ->
+            {dynamic(ilike(fragment("CAST(? AS TEXT)", ^column), ^pattern)), joined_query}
+        end
 
       {:computed, {ecto_query, value}} ->
         {dynamic(ilike(fragment("CAST(? AS TEXT)", ^value), ^pattern)), ecto_query}
     end
   end
+
+  # A field of an option that is no column, e.g. a virtual field the `:options_query` fills with `select_merge`, exists
+  # only in the result of the options query. So it is searched in the options query as a subquery.
+  defp selected_search(ecto_query, schema, name, pattern) do
+    primary_key = schema |> schema_module() |> get_primary_key_field()
+    options = ecto_query |> exclude(:preload) |> exclude(:order_by) |> subquery()
+
+    matching_keys =
+      from(option in options,
+        where: ilike(fragment("CAST(? AS TEXT)", field(option, ^name)), ^pattern),
+        select: field(option, ^primary_key)
+      )
+
+    dynamic([option], field(option, ^primary_key) in subquery(matching_keys))
+  end
+
+  defp column?(queryable, name), do: name in schema_module(queryable).__schema__(:query_fields)
+
+  # The schema of the `:queryable` of an association, which is a tuple for an association with a source of its own.
+  defp schema_module({_source, schema}), do: schema
+  defp schema_module(schema), do: schema
 
   defp path_queryable(schema, path) do
     Enum.reduce(path, schema, fn name, schema -> related_queryable(schema, fetch_association!(schema, {name, %{}})) end)

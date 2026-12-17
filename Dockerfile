@@ -5,13 +5,13 @@
 # renovate: datasource=github-tags depName=elixir packageName=elixir-lang/elixir versioning=semver
 ARG ELIXIR_VERSION=1.20.5
 # renovate: datasource=github-tags depName=erlang packageName=erlang/otp versioning=regex:^(?<major>\d+?)\.(?<minor>\d+?)(\.(?<patch>\d+))?$ extractVersion=^OTP-(?<version>\S+)
-ARG OTP_VERSION=29.1.2
+ARG OTP_VERSION=29.2
 # renovate: datasource=docker depName=ubuntu packageName=ubuntu versioning=ubuntu
-ARG UBUNTU_VERSION=resolute-20261024.1
+ARG UBUNTU_VERSION=resolute-20261123
 # renovate: datasource=node-version depName=node versioning=node
-ARG NODE_VERSION=26.13.0
+ARG NODE_VERSION=26.15.0
 # renovate: datasource=github-tags depName=bun packageName=oven-sh/bun versioning=semver extractVersion=^bun-v(?<version>\S+)
-ARG BUN_VERSION=1.4.4
+ARG BUN_VERSION=1.4.5
 
 ARG BUILDER_IMAGE="hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-ubuntu-${UBUNTU_VERSION}"
 ARG RUNTIME_IMAGE="ubuntu:${UBUNTU_VERSION}"
@@ -60,7 +60,7 @@ RUN set -ex \
     && for key in \
          5BE8A3F6C8A5C01D106C0AD820B1A390B168D356 \
          DD792F5973C6DE52C432CBDAC77ABFA00DDBF2B7 \
-         CC68F5A3106FF448322E48ED27F5E38D5B0A215F \
+         F97B429D4DB00B9643F6A4C645D265CD0412B8B5 \
          890C08DB8579162FEE0DF9DB8BEAB4DFCF555EF4 \
          C82FA3AE1CBEDC6BE46B9360C43CEC45C17AB93C \
          108F52B48DB57BB0CC439B2997B01419BD92F80A \

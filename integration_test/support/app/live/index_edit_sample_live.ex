@@ -43,7 +43,8 @@ defmodule Backpex.Test.IndexEditSampleLive do
         display_field: :name,
         live_resource: Backpex.Test.CategoryLive,
         prompt: "Choose a category",
-        index_editable: true
+        index_editable: true,
+        lazy_index_form: false
       }
     ]
   end

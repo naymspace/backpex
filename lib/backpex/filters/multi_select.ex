@@ -8,16 +8,28 @@ defmodule Backpex.Filters.MultiSelect do
     ],
     prompt: [
       doc: """
-      The text of the dropdown button while no option is selected or function that receives the assigns. Defaults to
+      The text that is shown while no option is selected or function that receives the assigns. Defaults to
       `"Select options..."`.
       """,
       type: {:or, [:string, {:fun, 1}]}
+    ],
+    searchable: [
+      doc: """
+      Whether the filter renders `Backpex.HTML.Combobox.combobox/1`, whose popup has a search input that filters the
+      options, instead of `Backpex.HTML.Combobox.select/1`. Set it to `true` for options that grow with the data. It
+      depends on the options the filter can have, not on how many there are at the moment.
+      """,
+      type: :boolean,
+      default: false
     ]
   ]
 
   @moduledoc """
-  The multi select filter renders checkboxes for a given list of options, hence allowing the user to select multiple
-  values. It keeps the items whose field has one of the selected values.
+  The multi select filter renders a `Backpex.HTML.Combobox.select/1`, or a `Backpex.HTML.Combobox.combobox/1` with a
+  search input, for a given list of options, hence allowing the user to select multiple values. It keeps the items
+  whose field has one of the selected values.
+
+  The control shows how many values are selected, e.g. "3 selected", and the popup marks them.
 
   ## Filter-specific options
 
@@ -60,6 +72,8 @@ defmodule Backpex.Filters.MultiSelect do
         ]
       end
 
+  Implement `c:Backpex.Filters.Select.searchable/0` to return `true` instead of setting the `:searchable` option.
+
   > #### `use Backpex.Filters.MultiSelect` {: .info}
   >
   > When you `use Backpex.Filters.MultiSelect`, the `Backpex.Filters.MultiSelect` module will set
@@ -69,9 +83,8 @@ defmodule Backpex.Filters.MultiSelect do
   use BackpexWeb, :filter
   use Backpex.Filter, config_schema: @config_schema
 
-  import Backpex.HTML.CoreComponents
-
   alias Backpex.Filters.Select
+  alias Backpex.HTML.Combobox
 
   require Backpex
 
@@ -90,7 +103,7 @@ defmodule Backpex.Filters.MultiSelect do
       alias Backpex.Filters.MultiSelect, as: MultiSelectFilter
 
       @impl Backpex.Filter
-      def config_schema, do: MultiSelectFilter.module_config_schema(&options/1, &prompt/0)
+      def config_schema, do: MultiSelectFilter.module_config_schema(&options/1, &prompt/0, searchable())
 
       @impl Backpex.Filter
       defdelegate type(filter, assigns), to: MultiSelectFilter
@@ -107,17 +120,24 @@ defmodule Backpex.Filters.MultiSelect do
       @impl Backpex.Filter
       defdelegate render_form(assigns), to: MultiSelectFilter
 
-      defoverridable config_schema: 0, type: 2, changeset: 3, condition: 3, render: 1, render_form: 1
+      # The filter has the behaviour of the select filter, which declares the callback.
+      @impl Backpex.Filters.Select
+      def searchable, do: false
+
+      defoverridable config_schema: 0,
+                     type: 2,
+                     changeset: 3,
+                     condition: 3,
+                     render: 1,
+                     render_form: 1,
+                     searchable: 0
     end
   end
 
   @doc false
   # The config schema of a module that uses this module: its callbacks are the defaults of the options.
-  def module_config_schema(options_fun, prompt_fun) do
-    @config_schema
-    |> Keyword.update!(:options, &(&1 |> Keyword.delete(:required) |> Keyword.put(:default, options_fun)))
-    |> Keyword.update!(:prompt, &Keyword.put(&1, :default, fn _assigns -> prompt_fun.() end))
-  end
+  def module_config_schema(options_fun, prompt_fun, searchable),
+    do: Select.put_callback_defaults(@config_schema, options_fun, prompt_fun, searchable)
 
   @impl Backpex.Filter
   def type(_filter, _assigns), do: {:array, :string}
@@ -177,54 +197,33 @@ defmodule Backpex.Filters.MultiSelect do
   attr :field, :atom, required: true, doc: "the name of the filter"
   attr :value, :any, required: true, doc: "the selected values"
   attr :live_resource, :atom, required: true, doc: "the LiveResource"
+  attr :label, :string, default: nil, doc: "the label of the filter, the accessible name of the combobox"
   attr :errors, :list, default: [], doc: "the errors of the values"
 
   @impl Backpex.Filter
   def render_form(assigns) do
-    value = if is_nil(assigns.value), do: [], else: assigns.value
-
-    trigger_text =
-      case value do
-        [] -> prompt(assigns.filter, assigns)
-        _value -> "#{Enum.count(value)} #{Backpex.__("selected", assigns.live_resource)}"
-      end
-
     assigns =
       assigns
-      |> assign(:value, value)
       |> assign(:options, Select.options(assigns.filter, assigns))
-      |> assign(:trigger_text, trigger_text)
+      |> assign(:prompt, prompt(assigns.filter, assigns))
+      |> assign(:searchable, Select.searchable?(assigns.filter))
 
     ~H"""
-    <.dropdown id={"multi-select-#{@form[@field].id}"} class="mt-2 w-full">
-      <:trigger
-        aria_label={@trigger_text}
-        class={[
-          "select select-sm",
-          @errors != [] && "select-error bg-error/10"
-        ]}
-      >
-        {@trigger_text}
-      </:trigger>
-      <:menu class="min-w-60 w-max max-h-96 overflow-y-auto">
-        <div class="space-y-2 p-2">
-          <input type="hidden" name={@form[@field].name} value="" tabindex="-1" aria-hidden="true" />
-          <label :for={{label, v} <- @options} class="flex cursor-pointer items-center gap-x-2">
-            <input
-              type="checkbox"
-              name={@form[@field].name <> "[]"}
-              class="checkbox checkbox-sm checkbox-primary"
-              value={v}
-              checked={to_string(v) in @value}
-            />
-            <span class="label-text">
-              {label}
-            </span>
-          </label>
-        </div>
-      </:menu>
-    </.dropdown>
-    <.error :for={msg <- @errors} class="mt-1">{msg}</.error>
+    <Combobox.field_select
+      id={@form[@field].id}
+      name={@form[@field].name}
+      value={@value}
+      options={@options}
+      multiple
+      display="count"
+      size="sm"
+      class="mt-2"
+      placeholder={to_string(@prompt)}
+      search={@searchable}
+      errors={@errors}
+      live_resource={@live_resource}
+      aria-label={@label || to_string(@prompt)}
+    />
     """
   end
 

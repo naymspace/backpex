@@ -348,14 +348,14 @@ defmodule Backpex.Resource do
       function_exported?(module, :query, 3) ->
         raise ArgumentError, """
         #{inspect(module)} implements query/3, but metrics no longer query their data. Implement \
-        Backpex.Metric.data/3 instead, see the guide on upgrading to v0.25.
+        Backpex.Metric.data/3 instead, see the guide on upgrading to v0.26.
         """
 
       # Backpex no longer calls `data/2` either, `data/3` also receives the query.
       function_exported?(module, :data, 2) ->
         raise ArgumentError, """
         #{inspect(module)} implements data/2, but Backpex calls Backpex.Metric.data/3 with the query of the index \
-        view. Implement data/3 instead, see the guide on upgrading to v0.25.
+        view. Implement data/3 instead, see the guide on upgrading to v0.26.
         """
 
       true ->
@@ -460,7 +460,9 @@ defmodule Backpex.Resource do
       ignored. The ids also limit the items if the adapter limits the options natively, e.g. with the `:options_query`
       of `Backpex.Adapters.Ecto`.
     * `:key` - the field `:ids` refer to, e.g. the `:related_key` of a relationship. Defaults to the primary key.
-    * `:search` - only the items whose display field contains this string, ignoring the case. Ignored if it is `nil`.
+    * `:search` - only the items whose `:search_by` contains this string, ignoring the case. Ignored if it is `nil` or
+      blank.
+    * `:search_by` - the field or computed value `:search` refers to. Defaults to the `:display_field` of the field.
     * `:offset` and `:limit` - skip and limit the items.
   """
   @spec list_options({atom(), map()}, keyword(), map(), module()) :: {:ok, list()} | {:error, term()}
@@ -498,11 +500,12 @@ defmodule Backpex.Resource do
 
   defp options_criteria(query, {_name, field_options}, criteria) do
     {key, criteria} = Keyword.pop(criteria, :key)
+    {search_by, criteria} = Keyword.pop(criteria, :search_by, field_options[:display_field])
 
     Enum.reduce(criteria, query, fn
       {:ids, ids}, query when is_nil(key) -> Query.primary_in(query, ids)
       {:ids, ids}, query -> Query.key_in(query, key, ids)
-      {:search, search}, query -> Query.search(query, search, List.wrap(field_options[:display_field]))
+      {:search, search}, query -> Query.search(query, search, List.wrap(search_by))
       {:offset, offset}, query -> Query.offset(query, offset)
       {:limit, limit}, query -> Query.limit(query, limit)
     end)
@@ -706,12 +709,17 @@ defmodule Backpex.Resource do
       if action == :insert, do: adapter.insert(changeset, live_resource), else: adapter.update(changeset, live_resource)
     end)
     |> after_save(after_save_fun)
-    |> broadcast(event_name, live_resource)
+    |> broadcast(event_name, live_resource, if(action == :update, do: [item], else: []))
   end
 
   @doc """
   Updates multiple items from a given repository and schema.
-  Additionally broadcasts the corresponding event, when PubSub config is given.
+  Additionally broadcasts the corresponding event for each item.
+
+  The events go to the topics that `c:Backpex.LiveResource.broadcast_topics/1` returns for the items as they are passed
+  in, from before the update, since the items are not read again. An update that moves items into another scope, e.g.
+  to another tenant, therefore doesn't reach the views of that scope. Read the items again after the update and call
+  `broadcast/3` for each if those views need to reload.
 
   Authorizes `:edit` for every item before touching the adapter. See the "Authorization" section in
   the module documentation.
@@ -752,7 +760,7 @@ defmodule Backpex.Resource do
       raise ArgumentError, """
       expected the changes as a map of fields and values, e.g. %{deleted_at: now}, got: #{inspect(changes)}
 
-      update_all/5 no longer takes the updates of Ecto.Repo.update_all/3, see the guide on upgrading to v0.25.
+      update_all/5 no longer takes the updates of Ecto.Repo.update_all/3, see the guide on upgrading to v0.26.
       """
     end
 
@@ -900,16 +908,29 @@ defmodule Backpex.Resource do
   defp after_save(error, _func), do: error
 
   @doc """
-  Broadcasts `event` on the `live_resource` topic in case `result` contains `{:ok, item}`.
-  """
-  def broadcast({:ok, item} = result, event, live_resource) do
-    [server: pubsub, topic: topic] = live_resource.pubsub()
+  Broadcasts `{event, item}` and `{"backpex:" <> event, item}` in case `result` contains `{:ok, item}`.
 
-    Phoenix.PubSub.broadcast(pubsub, topic, {event, item})
-    Phoenix.PubSub.broadcast(pubsub, topic, {"backpex:" <> event, item})
+  The messages go to each topic `c:Backpex.LiveResource.broadcast_topics/1` returns for the item, by default the topic of
+  the `pubsub` option. Call it from your own code after a change Backpex didn't make, so the open views reload.
+  """
+  def broadcast(result, event, live_resource), do: broadcast(result, event, live_resource, [])
+
+  # `previous_items` add their topics to those of the item: an update reaches the views of the item before and after it.
+  defp broadcast({:ok, item} = result, event, live_resource, previous_items) do
+    server = live_resource.pubsub()[:server]
+
+    topics =
+      [item | previous_items]
+      |> Enum.flat_map(&live_resource.broadcast_topics/1)
+      |> Enum.uniq()
+
+    for topic <- topics do
+      Phoenix.PubSub.broadcast(server, topic, {event, item})
+      Phoenix.PubSub.broadcast(server, topic, {"backpex:" <> event, item})
+    end
 
     result
   end
 
-  def broadcast(result, _event, _opts), do: result
+  defp broadcast(result, _event, _live_resource, _previous_items), do: result
 end

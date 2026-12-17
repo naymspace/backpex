@@ -271,6 +271,14 @@ defmodule Backpex.Adapters.EctoTest do
       assert [%{expr: {:ilike, _meta, [column, _search]}}] = query.wheres
       assert Macro.to_string(column) == "&1.name()"
     end
+
+    test "escapes LIKE wildcards and backslashes of the search for fields and computed values" do
+      fields = [name: %{module: Backpex.Fields.Text}, upper_name: %{module: Backpex.Fields.Text}]
+      query = search_query("50%_a\\", fields, ComputedUserLive)
+
+      assert [%{params: params}] = query.wheres
+      assert Enum.map(params, &elem(&1, 0)) == ["%50\\%\\_a\\\\%", "%50\\%\\_a\\\\%"]
+    end
   end
 
   describe "read/1 search (with full text search configured)" do
@@ -737,7 +745,7 @@ defmodule Backpex.Adapters.EctoTest do
       assert Resource.list_options(field, [], %{min_age: 18}, PostLive) == {:ok, [%TestUser{id: 1}]}
 
       assert_received {:repo, :all, query}
-      assert %{from: %{source: {"users", TestUser}, as: nil}, wheres: [%{params: [{18, _type}]}]} = query
+      assert %{from: %{source: {"users", TestUser}, as: :testuser}, wheres: [%{params: [{18, _type}]}]} = query
     end
 
     test "lists the items with the given ids and ignores invalid ids" do

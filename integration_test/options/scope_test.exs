@@ -103,8 +103,8 @@ defmodule Backpex.Integration.Options.ScopeTest do
 
       conn
       |> visit(~p"/admin/scoped-posts/new")
-      |> assert_has("select option", text: "visible_author")
-      |> refute_has("select option", text: "hidden_author")
+      |> assert_has("#resource-form_user_id [role=option]", text: "visible_author")
+      |> refute_has("#resource-form_user_id [role=option]", text: "hidden_author")
     end
 
     test "limits the options of a has many field to the result of a function of the assigns", %{conn: conn} do
@@ -114,13 +114,13 @@ defmodule Backpex.Integration.Options.ScopeTest do
 
       conn
       |> visit(~p"/admin/scoped-posts/new")
-      |> assert_has("#has-many-tags label span", text: "Elixir", exact: true)
-      |> refute_has("#has-many-tags label span", text: "Hidden tag")
+      |> assert_has("#has-many-tags [role=option]", text: "Elixir", exact: true)
+      |> refute_has("#has-many-tags [role=option]", text: "Hidden tag")
 
       # The function returns nil for the edit form, which keeps all options.
       conn
       |> visit(~p"/admin/scoped-posts/#{post.id}/edit")
-      |> assert_has("#has-many-tags label span", text: "Hidden tag", exact: true)
+      |> assert_has("#has-many-tags [role=option]", text: "Hidden tag", exact: true)
     end
   end
 end

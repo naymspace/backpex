@@ -23,7 +23,9 @@ defmodule Backpex.Integration.Index.IndexEditTest do
   #   * `initial` - the stored value before the edit
   #   * `send` - the valid value as the browser sends it, `stored` - that value in the database
   #   * `rendered` - what the input of the row matches after the edit was saved
-  #   * `invalid` - a value that must not be saved, `error_class` - the class that marks the input as invalid
+  #   * `invalid` - a value that must not be saved, `error` - what the input matches while it is marked as invalid
+  #
+  # The input of a combobox is its root element: the value is in its anchor input, the error class on its control.
   @index_edit_matrix [
     %{
       module: Backpex.Fields.Text,
@@ -33,7 +35,7 @@ defmodule Backpex.Integration.Index.IndexEditTest do
       stored: "After",
       rendered: "[value='After']",
       invalid: "",
-      error_class: "input-error"
+      error: ".input-error"
     },
     %{
       module: Backpex.Fields.Number,
@@ -43,7 +45,7 @@ defmodule Backpex.Integration.Index.IndexEditTest do
       stored: 42,
       rendered: "[value='42']",
       invalid: "forty-two",
-      error_class: "input-error"
+      error: ".input-error"
     },
     %{
       module: Backpex.Fields.Boolean,
@@ -53,7 +55,7 @@ defmodule Backpex.Integration.Index.IndexEditTest do
       stored: true,
       rendered: "[checked]",
       invalid: "maybe",
-      error_class: "toggle-error"
+      error: ".toggle-error"
     },
     %{
       module: Backpex.Fields.Select,
@@ -61,9 +63,9 @@ defmodule Backpex.Integration.Index.IndexEditTest do
       initial: :one,
       send: "two",
       stored: :two,
-      rendered: " option[selected][value='two']",
+      rendered: " input[data-part=anchor][value='two']",
       invalid: "four",
-      error_class: "select-error"
+      error: " [data-part=control].input-error"
     },
     %{
       module: Backpex.Fields.Date,
@@ -73,7 +75,7 @@ defmodule Backpex.Integration.Index.IndexEditTest do
       stored: ~D[2026-03-04],
       rendered: "[value='2026-03-04']",
       invalid: "2026-02-30",
-      error_class: "input-error"
+      error: ".input-error"
     },
     %{
       module: Backpex.Fields.DateTime,
@@ -83,7 +85,7 @@ defmodule Backpex.Integration.Index.IndexEditTest do
       stored: ~U[2026-03-04 05:06:00Z],
       rendered: "[value='2026-03-04T05:06']",
       invalid: "2026-02-30T05:06",
-      error_class: "input-error"
+      error: ".input-error"
     },
     %{
       module: Backpex.Fields.Time,
@@ -93,7 +95,7 @@ defmodule Backpex.Integration.Index.IndexEditTest do
       stored: ~T[05:06:00],
       rendered: "[value='05:06:00']",
       invalid: "25:06",
-      error_class: "input-error"
+      error: ".input-error"
     },
     %{
       module: Backpex.Fields.Email,
@@ -103,7 +105,7 @@ defmodule Backpex.Integration.Index.IndexEditTest do
       stored: "after@example.com",
       rendered: "[value='after@example.com']",
       invalid: "no-at-sign",
-      error_class: "input-error"
+      error: ".input-error"
     },
     %{
       module: BelongsTo,
@@ -112,9 +114,9 @@ defmodule Backpex.Integration.Index.IndexEditTest do
       initial: @category_id,
       send: @other_category_id,
       stored: @other_category_id,
-      rendered: " option[selected][value='#{@other_category_id}']",
+      rendered: " input[data-part=anchor][value='#{@other_category_id}']",
       invalid: @unknown_category_id,
-      error_class: "select-error"
+      error: " [data-part=control].input-error"
     }
   ]
 
@@ -165,19 +167,19 @@ defmodule Backpex.Integration.Index.IndexEditTest do
 
         assert stored_value(sample, row) == row.stored
         assert has_element?(view, input <> row.rendered)
-        refute has_element?(view, "#{input}.#{row.error_class}")
+        refute has_element?(view, input <> row.error)
       end
 
       @tag row: row
       test "#{inspect(row.module)} marks an invalid change that is not saved", %{row: row, sample: sample, view: view} do
         input = "#index-form-input-#{row.field}-#{sample.id}"
 
-        refute has_element?(view, "#{input}.#{row.error_class}")
+        refute has_element?(view, input <> row.error)
 
         send_index_edit(view, row.field, sample, row.invalid)
 
         assert stored_value(sample, row) == row.initial
-        assert has_element?(view, "#{input}.#{row.error_class}")
+        assert has_element?(view, input <> row.error)
       end
     end
   end
@@ -196,6 +198,22 @@ defmodule Backpex.Integration.Index.IndexEditTest do
     end
   end
 
+  # The select field of `Backpex.Test.IndexEditSampleLive` renders its rows lazily, the category field in full.
+  describe "lazy index forms" do
+    test "render the select of a row without its options until it is opened, unless the field opts out", %{conn: conn} do
+      sample = insert(:sample, select: :one, category: insert(:category))
+      select = "#index-form-input-select-#{sample.id}"
+      category = "#index-form-input-category-#{sample.id}"
+
+      conn
+      |> visit(~p"/admin/index-edit-samples")
+      |> assert_has("#{select}[data-on-activate=activate]")
+      |> refute_has("#{select} [role=option]")
+      |> refute_has("#{category}[data-on-activate]")
+      |> assert_has("#{category} [role=option]")
+    end
+  end
+
   # The author of a post is an index editable BelongsTo field with an `options_query` that excludes deleted users.
   describe "index editable belongs to field" do
     test "lists the options of the options_query in every row", %{conn: conn} do
@@ -205,13 +223,15 @@ defmodule Backpex.Integration.Index.IndexEditTest do
       session = visit(conn, ~p"/admin/posts")
 
       for post <- posts do
-        options = "#index-form-user-#{post.id} option:not([value=''])"
+        options = "#index-form-user-#{post.id} [role=option]"
 
         session
+        |> refute_has(options)
+        |> activate(:user, post)
         |> assert_has(options, count: length(posts))
-        |> refute_has("#{options}[value='#{deleted_user.id}']")
+        |> refute_has("#{options}[data-value='#{deleted_user.id}']")
 
-        for author <- posts, do: assert_has(session, "#{options}[value='#{author.user_id}']")
+        for author <- posts, do: assert_has(session, "#{options}[data-value='#{author.user_id}']")
       end
     end
 
@@ -280,15 +300,19 @@ defmodule Backpex.Integration.Index.IndexEditTest do
       session =
         conn
         |> visit(~p"/admin/posts")
-        |> select("#index-form-input-user-#{post.id}", "Author",
-          option: "#{other_user.first_name} #{other_user.last_name}"
-        )
+        |> assert_has("#index-form-input-user-#{post.id}-trigger[aria-label=Author]")
+        |> activate(:user, post)
+        |> unwrap(&send_index_edit(&1, :user, post, other_user.id))
 
       assert Repo.get!(Post, post.id).user_id == other_user.id
 
       session
-      |> assert_has("#index-form-user-#{post.id} option[selected]", count: 1)
-      |> assert_has("#index-form-user-#{post.id} option[selected][value='#{other_user.id}']")
+      |> assert_has("#index-form-user-#{post.id} [role=option][aria-selected=true]", count: 1)
+      |> assert_has("#index-form-user-#{post.id} [role=option][aria-selected=true][data-value='#{other_user.id}']")
+      |> assert_has("#index-form-user-#{post.id} [data-part=value-label]",
+        text: "#{other_user.first_name} #{other_user.last_name}",
+        exact: true
+      )
     end
   end
 
@@ -309,16 +333,16 @@ defmodule Backpex.Integration.Index.IndexEditTest do
       session =
         conn
         |> visit(~p"/admin/product-short-links")
-        |> assert_has("#{form} option[selected][value='docs']")
-        |> select("#index-form-input-featured_short_link-#{product.id}", "Featured Short Link",
-          option: "https://blog.example.com/"
-        )
+        |> activate(:featured_short_link, product)
+        |> assert_has("#{form} [role=option][aria-selected=true][data-value='docs']")
+        |> assert_has("#{form} [role=option][data-value='blog']", text: "https://blog.example.com/", exact: true)
+        |> unwrap(&send_index_edit(&1, :featured_short_link, product, "blog"))
 
       assert Repo.get!(Product, product.id).featured_short_link_key == "blog"
 
       session
-      |> assert_has("#{form} option[selected]", count: 1)
-      |> assert_has("#{form} option[selected][value='blog']")
+      |> assert_has("#{form} [role=option][aria-selected=true]", count: 1)
+      |> assert_has("#{form} [role=option][aria-selected=true][data-value='blog']")
     end
 
     test "saves an option and refuses a value that is not an option" do
@@ -340,6 +364,12 @@ defmodule Backpex.Integration.Index.IndexEditTest do
 
   # Changes the index form of a field like the browser does: the event carries the hidden inputs of the form and the
   # value. The value is not checked against the input, as a client can send any value.
+  # The select of a row renders its options once the admin opens it.
+  defp activate(session, field, item) do
+    id = "index-form-input-#{field}-#{item.id}"
+    unwrap(session, &(&1 |> element("##{id}") |> render_hook("activate", %{"id" => id})))
+  end
+
   defp send_index_edit(view, field, item, value) do
     view
     |> element("#index-form-#{field}-#{item.id}")

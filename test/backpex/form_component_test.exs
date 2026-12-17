@@ -68,6 +68,7 @@ defmodule Backpex.FormComponentTest do
     def can?(_assigns, _action, _item), do: true
     def singular_name, do: "Item"
     def pubsub, do: [server: PubSub, topic: "items"]
+    def broadcast_topics(_item), do: ["items"]
     def form_actions(_assigns, default_actions), do: default_actions
     def on_item_creating(socket, change), do: run_hook(socket, :on_item_creating, change)
     def on_item_updating(socket, change), do: run_hook(socket, :on_item_updating, change)
@@ -185,7 +186,7 @@ defmodule Backpex.FormComponentTest do
       # The editable field has a refused file, so the save stops before it reaches the database.
       socket =
         %Socket{}
-        |> Phoenix.Component.assign(fields: fields, item: %{}, live_resource: ChangeLive, live_action: :edit)
+        |> Phoenix.Component.assign(fields: fields, item: %{id: 1}, live_resource: ChangeLive, live_action: :edit)
         |> Phoenix.Component.assign(removed_uploads: [])
         |> Phoenix.LiveView.allow_upload(:docs, accept: :any, max_entries: 1)
 
@@ -220,7 +221,7 @@ defmodule Backpex.FormComponentTest do
       # The readonly field got its upload config while it was editable. Its entry isn't done, so consuming it raises.
       socket =
         %Socket{}
-        |> Phoenix.Component.assign(fields: fields, item: %{}, live_resource: ChangeLive, live_action: :edit)
+        |> Phoenix.Component.assign(fields: fields, item: %{id: 1}, live_resource: ChangeLive, live_action: :edit)
         |> Phoenix.Component.assign(removed_uploads: [images: ["old.png"], docs: ["old.pdf"]])
         |> Phoenix.LiveView.allow_upload(:images, accept: :any, max_entries: 1)
         |> Phoenix.LiveView.allow_upload(:docs, accept: :any, max_entries: 1)
@@ -305,7 +306,7 @@ defmodule Backpex.FormComponentTest do
 
     defp save_socket(live_action, assigns) do
       %Socket{}
-      |> Phoenix.Component.assign(fields: [], item: %{}, live_resource: ChangeLive, live_action: live_action)
+      |> Phoenix.Component.assign(fields: [], item: %{id: 1}, live_resource: ChangeLive, live_action: live_action)
       |> Phoenix.Component.assign(removed_uploads: [])
       |> Phoenix.Component.assign(assigns)
     end

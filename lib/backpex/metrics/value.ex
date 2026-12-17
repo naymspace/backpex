@@ -1,21 +1,35 @@
 defmodule Backpex.Metrics.Value do
+  @config_schema [
+    module: [
+      doc: "The metric module, `Backpex.Metrics.Value`.",
+      type: :atom,
+      required: true
+    ],
+    label: [
+      doc: "The headline of the metric.",
+      type: :string,
+      required: true
+    ],
+    format: [
+      doc: "A function to post-process the value to display in frontend.",
+      type: {:or, [{:fun, 1}, nil]}
+    ],
+    class: [
+      doc: "Extra css classes to be passed to the metric box.",
+      type: {:or, [:string, {:list, :any}, nil]}
+    ]
+  ]
+
   @moduledoc """
   Value metrics display only a single value. This value is computed from the items of the current index view with the
   given aggregate. The value is processed by the specified formatting function and output in the frontend.
 
   ## Options
 
-    * `:module` - Defines the module to handle the metric.
-    * `:label` - Label text to define a headline for the metric.
-    * `:aggregate` - The aggregate to compute, e.g. `{:sum, :quantity}`. See `t:Backpex.Metric.aggregate/0`.
-    * `:where` - Optional expression that limits the items, e.g. `[published: true]` or
-      `expr(likes > 10)`, see `Backpex.Expr`.
-    * `:ignore_filters` - Optional names of filters of the index view that don't limit the items, see
-      `Backpex.Metric`.
-    * `:select` - Only for `Backpex.Adapters.Ecto`: a dynamic query expression to select instead of an aggregate,
-      usually an aggregate function.
-    * `:format` - Optional format function to post-process the value to display in frontend.
-    * `:class` - Optional extra css classes to be passed to the metric box.
+  #{NimbleOptions.docs(@config_schema)}
+
+  The options of every metric, such as `:aggregate` and `:where`, are described in `Backpex.Metric`. Any other key
+  raises a configuration error when the index view loads.
 
   ## Example
 
@@ -49,7 +63,7 @@ defmodule Backpex.Metrics.Value do
     assigns =
       assigns
       |> assign(:label, metric.label)
-      |> assign(:value, metric.module.format(metric.data, metric.format))
+      |> assign(:value, metric.module.format(metric.data, Map.get(metric, :format)))
       |> assign(:class, Map.get(assigns.metric, :class))
 
     ~H"""
@@ -65,6 +79,9 @@ defmodule Backpex.Metrics.Value do
     </div>
     """
   end
+
+  @impl Backpex.Metric
+  def config_schema, do: @config_schema
 
   @doc """
   Formats the selected data to display in frontend.

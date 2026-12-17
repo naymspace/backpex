@@ -56,7 +56,7 @@ defmodule Backpex.FilterTest do
         end
         """
 
-        assert_raise CompileError, ~r/defines query\/4, but filters no longer build queries.*upgrading to v0\.25/, fn ->
+        assert_raise CompileError, ~r/defines query\/4, but filters no longer build queries.*upgrading to v0\.26/, fn ->
           Code.compile_string(code)
         end
       end
@@ -68,7 +68,7 @@ defmodule Backpex.FilterTest do
         use Backpex.Filter
       end
 
-      assert_raise RuntimeError, ~r/You must implement the condition\/3 callback.*upgrading to v0\.25/s, fn ->
+      assert_raise RuntimeError, ~r/You must implement the condition\/3 callback.*upgrading to v0\.26/s, fn ->
         WithoutCondition.condition(:title, "a", %{})
       end
     end
@@ -76,9 +76,9 @@ defmodule Backpex.FilterTest do
     test "refuses to compile a filter that still defines type/1 or validate/2" do
       for {name, definition, message} <- [
             {TypeFilter, "def type(_assigns), do: :string",
-             ~r/defines type\/1, .* Implement type\/2 instead.*upgrading to v0\.25/},
+             ~r/defines type\/1, .* Implement type\/2 instead.*upgrading to v0\.26/},
             {ValidateFilter, "def validate(value, _assigns), do: {:ok, value}",
-             ~r/defines validate\/2.*upgrading to v0\.25/}
+             ~r/defines validate\/2.*upgrading to v0\.26/}
           ] do
         code = """
         defmodule Backpex.FilterTest.#{inspect(name)} do
@@ -110,8 +110,14 @@ defmodule Backpex.FilterTest do
   describe "validate_config!/2" do
     test "validates the options of every built-in filter" do
       configs = [
-        status: %{module: Select, label: "Status", options: [{"Open", "open"}]},
-        user_id: %{module: Backpex.Filters.MultiSelect, label: "Users", options: [{"Jane", "a"}], prompt: "Pick"},
+        status: %{module: Select, label: "Status", options: [{"Open", "open"}], searchable: true},
+        user_id: %{
+          module: Backpex.Filters.MultiSelect,
+          label: "Users",
+          options: [{"Jane", "a"}],
+          prompt: "Pick",
+          searchable: false
+        },
         likes: %{module: Backpex.Filters.Range, label: "Likes", type: :number},
         published: %{
           module: Backpex.Filters.Boolean,
@@ -133,7 +139,7 @@ defmodule Backpex.FilterTest do
 
     test "validates the general options and the options of the filter module" do
       options = [{"Open", "open"}]
-      config = %{module: Select, label: "Status", options: options, default: "open"}
+      config = %{module: Select, label: "Status", options: options, default: "open", searchable: false}
 
       assert Filter.validate_config!({:status, config}, __MODULE__) == {:status, config}
     end
@@ -156,9 +162,11 @@ defmodule Backpex.FilterTest do
     end
 
     test "raises on unknown and invalid options" do
-      assert_raise ArgumentError, ~r/filter "status" in "Backpex.FilterTest".*unknown options \[:optons\]/s, fn ->
-        Filter.validate_config!({:status, %{module: Select, label: "Status", optons: []}}, __MODULE__)
-      end
+      assert_raise ArgumentError,
+                   ~r/filter "status" in "Elixir.Backpex.FilterTest".*unknown options \[:optons\]/s,
+                   fn ->
+                     Filter.validate_config!({:status, %{module: Select, label: "Status", optons: []}}, __MODULE__)
+                   end
 
       assert_raise ArgumentError, ~r/required :options option not found/, fn ->
         Filter.validate_config!({:status, %{module: Select, label: "Status"}}, __MODULE__)

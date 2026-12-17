@@ -11,7 +11,11 @@ defmodule Backpex.Fields.HasMany do
       type: :atom
     ],
     live_resource: [
-      doc: "The live resource of the association.",
+      doc: """
+      The live resource of the association. The field links the items to their show view with it (see `:link_assocs`)
+      and takes the primary key of the items from its config. Without it, the items are not linked and the primary key
+      comes from the description of the association, see `c:Backpex.Adapter.describe/2`.
+      """,
       type: :atom
     ],
     link_assocs: [
@@ -64,15 +68,46 @@ defmodule Backpex.Fields.HasMany do
       """,
       type: :string
     ],
+    server_search: [
+      doc: """
+      Whether the multi select loads `query_limit` options at a time, searches them on the server by the
+      `display_field` and loads further options with "Show more". The `display_field` may be a computed value of the
+      relation, see `c:Backpex.LiveResource.load/1`, or a virtual field that the `options_query` fills with
+      `select_merge`. Without it, the multi select loads every option and filters them in the browser. The pages
+      follow the order of the options, so set `options_sort` for pages that neither overlap nor skip options.
+      """,
+      type: :boolean,
+      default: true
+    ],
     query_limit: [
-      doc: "Limit passed to the query to fetch new items. Set to `nil` to have no limit.",
-      type: {:or, [:non_neg_integer, nil]},
-      default: 10
+      doc: """
+      The number of options the multi select loads at a time with `server_search`. Set it to `nil` to load every
+      option. Only applies with `server_search: true`.
+
+      The default value is `10`.
+      """,
+      type: {:or, [:pos_integer, nil]}
+    ],
+    searchable_options: [
+      doc: """
+      Whether the field renders `Backpex.HTML.Combobox.combobox/1`, whose popup has a search input, instead of
+      `Backpex.HTML.Combobox.select/1`. Set it to `true` for a relation whose records grow with the data. With
+      `server_search` the field always has a search input, so `false` raises a configuration error. Defaults to
+      `true`.
+      """,
+      type: :boolean
     ]
   ]
 
   @moduledoc """
   A field for handling a `has_many` or `many_to_many` relation.
+
+  The form renders a `Backpex.HTML.Combobox.combobox/1` with multiple values, or a `Backpex.HTML.Combobox.select/1`
+  without a search input with `searchable_options: false` and `server_search: false`. By default it loads `query_limit`
+  options at a time, searches them on the server by the `display_field` and loads further options with "Show more", see
+  `server_search`. The
+  admin selects and deselects options in the browser, and the selection reaches the server with the `phx-change` event
+  of the form.
 
   This field can not be orderable or searchable.
 
@@ -91,7 +126,8 @@ defmodule Backpex.Fields.HasMany do
           module: Backpex.Fields.HasMany,
           label: "Posts",
           display_field: :title,
-          options_query: fn query, _assigns -> where(query, [post], post.published) end,
+          options_filter: expr(published == true),
+          options_sort: [title: :asc],
           live_resource: DemoWeb.PostLive
         }
       ]
@@ -100,7 +136,8 @@ defmodule Backpex.Fields.HasMany do
   use Backpex.Field, config_schema: @config_schema
 
   alias Backpex.Authorization
-  alias Backpex.HTML.Form
+  alias Backpex.Fields.OptionsQuery
+  alias Backpex.HTML.Combobox
   alias Backpex.Resource
   alias Backpex.Router
 
@@ -129,7 +166,6 @@ defmodule Backpex.Fields.HasMany do
     |> assign_new(:search_input, fn -> "" end)
     |> maybe_assign_options()
     |> assign_selected()
-    |> assign_form_errors()
   end
 
   defp apply_action(socket, _type), do: socket
@@ -154,160 +190,57 @@ defmodule Backpex.Fields.HasMany do
 
   @impl Backpex.Field
   def render_form(assigns) do
-    field_id = assigns.form[assigns.name].id
-    label_id = Map.get(assigns, :aria_labelledby) || "#{field_id}-label"
-
-    assigns =
-      assigns
-      |> assign(:labelledby, "#{label_id} #{field_id}-selection")
-      |> assign(:help_text, Backpex.Field.help_text(assigns.field_options, assigns))
+    assigns = assign(assigns, :label_id, "#{assigns.form[assigns.name].id}-label")
 
     ~H"""
     <div id={"has-many-#{@name}"}>
       <Layout.field_container>
         <:label :if={not @hide_label} align={Backpex.Field.align_label(@field_options, assigns)}>
-          <Layout.input_label id={"#{@form[@name].id}-label"} as="span" text={@field_options[:label]} />
+          <Layout.input_label id={@label_id} for={"#{@form[@name].id}-trigger"} text={@field_options[:label]} />
         </:label>
 
-        <Backpex.HTML.CoreComponents.dropdown id={"has-many-dropdown-#{@name}"} class="w-full" readonly={@readonly}>
-          <:trigger
-            class={[
-              "block h-fit w-full p-2",
-              not @readonly && "input",
-              not @readonly && @errors == [] && "bg-transparent",
-              not @readonly && @errors != [] && "input-error bg-error/10",
-              @readonly && "rounded-field border-(length:--border) border min-h-10",
-              Backpex.HTML.Form.readonly_input_class(@readonly),
-              @readonly && @errors != [] && "border-error bg-error/10"
-            ]}
-            aria_labelledby={@labelledby}
-          >
-            <div id={"#{@form[@name].id}-selection"} class="flex h-full w-full flex-wrap items-center gap-1 px-2">
-              <p :if={@selected == []} class="p-0.5 text-sm">{@prompt}</p>
-              <.badge
-                :for={{label, value} <- @selected}
-                label={label}
-                value={value}
-                readonly={@readonly}
-                name={@name}
-              />
-            </div>
-          </:trigger>
-          <:menu class="w-full overflow-y-auto">
-            <div class="max-h-72 p-2">
-              <%!-- Search Input --%>
-              <input
-                type="search"
-                name={"#{@name}_search"}
-                class="input input-sm mb-2 w-full"
-                placeholder={Backpex.__("Search", @live_resource)}
-                value={@search_input}
-                phx-change="search"
-                phx-target={@myself}
-              />
-
-              <%!-- Empty State --%>
-              <p :if={@options == []} class="mt-2 w-full">{@not_found_text}</p>
-
-              <%!-- Toggle all button --%>
-              <.toggle_all
-                :if={Enum.any?(@options)}
-                live_resource={@live_resource}
-                name={@name}
-                form={@form}
-                all_selected={@all_selected}
-              />
-
-              <%!-- Hidden input to make sure the change is always present, even if no options are selected --%>
-              <input class="hidden" name={"#{@form[@name].name}[]"} value="" tabindex="-1" aria-hidden="true" />
-
-              <%!-- Hidden Options --%>
-              <.hidden_option
-                :for={value <- @selected_ids}
-                :if={value not in @options_ids}
-                form={@form}
-                value={value}
-                name={@name}
-              />
-
-              <%!-- Options --%>
-              <div class="my-2 w-full">
-                <.option
-                  :for={{label, value} <- @options}
-                  class="mt-2"
-                  form={@form}
-                  name={@name}
-                  label={label}
-                  value={value}
-                  selected={value in @selected_ids}
-                />
-              </div>
-
-              <.show_more_button :if={@show_more} live_resource={@live_resource} event_target={@myself} />
-            </div>
-          </:menu>
-        </Backpex.HTML.CoreComponents.dropdown>
-
-        <Form.error :for={msg <- @errors} class="mt-1">{msg}</Form.error>
-
-        <Backpex.HTML.Form.help_text :if={@help_text} class="mt-1">
-          {@help_text}
-        </Backpex.HTML.Form.help_text>
+        <%!--
+          With server search, the options are one page of all options, so the server searches them and "Show
+          more" loads the next page. The selected items are passed on their own, as they may be on no loaded page.
+        --%>
+        <Combobox.field_select
+          field={@form[@name]}
+          value={@selected_ids}
+          options={@options}
+          selected_options={@selected}
+          multiple
+          on_search={OptionsQuery.server_search?(@field_options) && "search"}
+          search={OptionsQuery.search?(@field_options, true)}
+          phx-target={@myself}
+          readonly={@readonly}
+          placeholder={@prompt}
+          no_results_text={@not_found_text}
+          translate_error_fun={Backpex.Field.translate_error_fun(@field_options, assigns)}
+          help_text={Backpex.Field.help_text(@field_options, assigns)}
+          live_resource={@live_resource}
+          {Backpex.Field.label_attrs(assigns, @label_id)}
+        >
+          <:header :if={@options != []}>
+            <.toggle_all live_resource={@live_resource} name={@name} form={@form} all_selected={@all_selected} />
+          </:header>
+          <:footer :if={@show_more}>
+            <button type="button" phx-click="show-more" phx-target={@myself} class="link block text-sm">
+              {Backpex.__("Show more", @live_resource)}
+            </button>
+          </:footer>
+        </Combobox.field_select>
       </Layout.field_container>
     </div>
     """
   end
 
-  attr :class, :any, default: nil
-  attr :label, :string, required: true
-  attr :value, :string, required: true
-  attr :name, :string, required: true
-  attr :selected, :boolean, required: true
-  attr :form, Phoenix.HTML.Form, required: true
-
-  defp option(assigns) do
-    ~H"""
-    <label class={["flex cursor-pointer items-center gap-x-2", @class]}>
-      <input
-        id={"has-many-#{@name}-checkbox-value-#{@value}"}
-        type="checkbox"
-        name={"#{@form[@name].name}[]"}
-        value={@value}
-        checked={@selected}
-        class="checkbox checkbox-sm checkbox-primary"
-      />
-      <span class="label-text">
-        {@label}
-      </span>
-    </label>
-    """
-  end
-
-  attr :value, :string, required: true
-  attr :name, :string, required: true
-  attr :form, Phoenix.HTML.Form, required: true
-
-  defp hidden_option(assigns) do
-    ~H"""
-    <input
-      id={"has-many-#{@name}-checkbox-value-#{@value}"}
-      type="checkbox"
-      value={@value}
-      name={"#{@form[@name].name}[]"}
-      class="hidden"
-      checked
-      tabindex="-1"
-      aria-hidden="true"
-    />
-    """
-  end
-
-  attr :class, :any, default: nil
   attr :live_resource, :atom, required: true
   attr :all_selected, :boolean, required: true
   attr :name, :string, required: true
   attr :form, Phoenix.HTML.Form, required: true
 
+  # "Select all" selects every option, also the ones on pages that are not loaded. The browser
+  # only knows the loaded options, so the server selects them: the button submits a param of its own.
   defp toggle_all(assigns) do
     {param, button_text} =
       if assigns.all_selected,
@@ -321,79 +254,31 @@ defmodule Backpex.Fields.HasMany do
 
     # LiveView sends the button's name with the change event it dispatches, as for any other form input.
     ~H"""
-    <button
-      type="button"
-      name={@button_name}
-      value=""
-      phx-click={JS.dispatch("change")}
-      class={["link block text-sm", @class]}
-    >
+    <button type="button" name={@button_name} value="" phx-click={JS.dispatch("change")} class="link block text-sm">
       {@button_text}
-    </button>
-    """
-  end
-
-  attr :readonly, :boolean, default: false
-  attr :name, :string, required: true
-  attr :label, :string, required: true
-  attr :value, :string, required: true
-
-  defp badge(%{readonly: true} = assigns) do
-    ~H"""
-    <span class="badge badge-sm badge-soft">{@label}</span>
-    """
-  end
-
-  defp badge(assigns) do
-    ~H"""
-    <div class="badge badge-sm badge-soft badge-primary pointer-events-auto pr-0">
-      <span>{@label}</span>
-      <label
-        class="flex cursor-pointer items-center pr-2"
-        for={"has-many-#{@name}-checkbox-value-#{@value}"}
-        aria-hidden="true"
-      >
-        <Backpex.HTML.CoreComponents.icon name="hero-x-mark" class="size-4 scale-105 hover:scale-110" />
-      </label>
-    </div>
-    """
-  end
-
-  attr :live_resource, :atom, required: true
-  attr :event_target, :any, required: true
-
-  defp show_more_button(assigns) do
-    ~H"""
-    <button
-      type="button"
-      phx-click="show-more"
-      phx-target={@event_target}
-      class="link mb-2 text-sm"
-    >
-      {Backpex.__("Show more", @live_resource)}
     </button>
     """
   end
 
   @impl Phoenix.LiveComponent
   def handle_event("search", params, socket) do
-    search_input = Map.get(params, to_string(socket.assigns.name) <> "_search", "")
-
     socket
-    |> assign(:offset, 0)
-    |> assign(:search_input, search_input)
-    |> assign_options()
+    |> OptionsQuery.handle_search(params, &options_opts/1)
     |> noreply()
   end
 
   @impl Phoenix.LiveComponent
   def handle_event("show-more", _params, socket) do
-    %{assigns: %{field_options: field_options, offset: offset, options: options}} = socket
-
     socket
-    |> assign(:offset, field_options[:query_limit] + offset)
-    |> assign_options(options)
+    |> OptionsQuery.handle_show_more(&options_opts/1)
     |> noreply()
+  end
+
+  @doc false
+  def validate_config!(field, live_resource) do
+    field
+    |> super(live_resource)
+    |> OptionsQuery.validate_search!(field, live_resource)
   end
 
   @impl Backpex.Field
@@ -411,24 +296,10 @@ defmodule Backpex.Fields.HasMany do
   end
 
   @impl Backpex.Field
-  def before_changeset(changeset, attrs, _metadata, field, assigns) do
-    {field_name, field_options} = field
-    validate_live_resource(field_name, field_options)
-
-    field_name_string = to_string(field_name)
-
-    new_assocs = get_new_assocs(attrs, field_name_string, field, assigns)
-
-    if is_nil(new_assocs) do
-      changeset
-    else
-      Resource.put_assoc(changeset, field_name, new_assocs, assigns.live_resource)
-    end
-  end
-
-  defp validate_live_resource(field_name, field_options) do
-    if !Map.has_key?(field_options, :live_resource) do
-      raise "The field #{field_name} does not have the required key :live_resource defined."
+  def before_changeset(changeset, attrs, _metadata, {field_name, _field_options} = field, assigns) do
+    case get_new_assocs(attrs, to_string(field_name), field, assigns) do
+      nil -> changeset
+      new_assocs -> Resource.put_assoc(changeset, field_name, new_assocs, assigns.live_resource)
     end
   end
 
@@ -458,7 +329,12 @@ defmodule Backpex.Fields.HasMany do
         filtered_ids = Enum.reject(ids, &(&1 == ""))
 
         {:ok, assocs} =
-          Resource.list_options(field, [ids: filtered_ids, key: primary_key(field)], assigns, assigns.live_resource)
+          Resource.list_options(
+            field,
+            [ids: filtered_ids, key: primary_key(field, assigns.live_resource)],
+            assigns,
+            assigns.live_resource
+          )
 
         assocs
 
@@ -500,68 +376,43 @@ defmodule Backpex.Fields.HasMany do
       link_assocs: link_assocs
     } = assigns
 
+    live_resource = Map.get(field_options, :live_resource)
+
     link =
-      if link_assocs and Authorization.can?(field_options.live_resource, assigns, :show, item) do
-        Router.get_path(socket, Map.get(field_options, :live_resource), params, :show, item)
+      if link_assocs and not is_nil(live_resource) and Authorization.can?(live_resource, assigns, :show, item) do
+        Router.get_path(socket, live_resource, params, :show, item)
       end
 
     assign(assigns, :link, link)
   end
 
-  # The options query may depend on other assigns, e.g. a value of the form. The options are loaded again whenever the
-  # options key of the adapter changes.
+  # The options may depend on other assigns, e.g. a value of the form. They are loaded again whenever the key of the
+  # options changes.
   defp maybe_assign_options(socket) do
-    %{field: field, live_resource: live_resource} = socket.assigns
-    options_key = Resource.options_key(field, socket.assigns, live_resource)
+    options_key = OptionsQuery.key(socket.assigns)
 
-    if Map.fetch(socket.assigns, :options_key) == {:ok, options_key} do
+    if Map.get(socket.assigns, :options_key) == options_key do
       socket
     else
-      socket = assign(socket, options_key: options_key, offset: 0)
-
       socket
-      |> assign(:options_count, count_options(socket.assigns))
-      |> assign_options()
+      |> assign(options_key: options_key, offset: 0)
+      |> assign(:options_count, OptionsQuery.count(socket.assigns))
+      |> OptionsQuery.assign_page(&options_opts/1)
     end
   end
 
-  defp assign_options(socket, other_options \\ []) do
-    %{assigns: %{field_options: field_options, search_input: search_input, offset: offset} = assigns} = socket
-    limit = field_options[:query_limit]
-
-    options = other_options ++ options(assigns, offset: offset, limit: limit, search: search_input)
-
-    show_more = count_options(assigns, search: search_input) > length(options)
-
-    socket
-    |> assign(:options, options)
-    |> assign(:options_ids, Enum.map(options, fn {_label, value} -> value end))
-    |> assign(:show_more, show_more)
-  end
-
-  defp options(assigns, criteria) do
-    %{field: field, live_resource: live_resource} = assigns
-    primary_key = primary_key(field)
-    {:ok, options} = Resource.list_options(field, Keyword.put(criteria, :key, primary_key), assigns, live_resource)
-
-    Enum.map(options, fn item ->
-      {Map.get(item, display_field_form(field)), Map.fetch!(item, primary_key)}
-    end)
-  end
-
-  defp count_options(assigns, criteria \\ []) do
-    {:ok, count} = Resource.count_options(assigns.field, criteria, assigns, assigns.live_resource)
-
-    count
+  # How the field reads its options, see `Backpex.Fields.OptionsQuery.list/3`.
+  defp options_opts(%{field: field, live_resource: live_resource}) do
+    [label: display_field_form(field), value: primary_key(field, live_resource), search_by: display_field(field)]
   end
 
   def assign_selected(socket) do
-    primary_key = primary_key(socket.assigns.field)
+    primary_key = primary_key(socket.assigns.field, socket.assigns.live_resource)
 
     selected_ids = extract_selected_ids(socket.assigns.form[socket.assigns.name].value, primary_key)
     selected_items = fetch_selected_items(socket, selected_ids)
 
-    # Items that are no longer options, e.g. because a value the options query depends on changed, are deselected.
+    # Items that are no longer options, e.g. because a value the options depend on changed, are deselected.
     socket
     |> assign(:selected, selected_items)
     |> assign(:selected_ids, Enum.map(selected_items, fn {_label, id} -> id end))
@@ -588,13 +439,30 @@ defmodule Backpex.Fields.HasMany do
 
   defp fetch_from_db([], _socket), do: []
 
-  defp fetch_from_db(ids_to_fetch, socket), do: options(socket.assigns, ids: ids_to_fetch)
+  defp fetch_from_db(ids_to_fetch, socket) do
+    %{assigns: assigns} = socket
 
-  # The primary key of the related items, as configured in their LiveResource.
-  defp primary_key({field_name, field_options} = _field) do
-    validate_live_resource(field_name, field_options)
+    OptionsQuery.list(assigns, [ids: ids_to_fetch], options_opts(assigns))
+  end
 
-    field_options.live_resource.config(:primary_key)
+  # The primary key of the related items: as configured in their LiveResource, else the one of their description.
+  defp primary_key({name, field_options}, live_resource) do
+    case Map.get(field_options, :live_resource) do
+      nil -> described_primary_key(name, live_resource)
+      related_live_resource -> related_live_resource.config(:primary_key)
+    end
+  end
+
+  defp described_primary_key(name, live_resource) do
+    case Resource.describe([name], live_resource) do
+      %{primary_key: [primary_key]} ->
+        primary_key
+
+      _other ->
+        raise ArgumentError,
+              "The related items of the field #{name} have no single primary key. Set the :live_resource option of " <>
+                "the field."
+    end
   end
 
   defp extract_selected_ids(value, primary_key) when is_list(value) and is_atom(primary_key) do
@@ -617,15 +485,6 @@ defmodule Backpex.Fields.HasMany do
   end
 
   defp extract_selected_ids(_value, _primary_key), do: []
-
-  defp assign_form_errors(socket) do
-    %{assigns: %{form: form, name: name, field_options: field_options}} = socket
-
-    errors = if Phoenix.Component.used_input?(form[name]), do: form[name].errors, else: []
-    translate_error_fun = Map.get(field_options, :translate_error, &Function.identity/1)
-
-    assign(socket, :errors, Form.translate_form_errors(errors, translate_error_fun))
-  end
 
   defp display_field_form({_name, field_options} = field),
     do: Map.get(field_options, :display_field_form, display_field(field))

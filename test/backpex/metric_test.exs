@@ -14,7 +14,7 @@ defmodule Backpex.MetricTest do
       """
 
       assert_raise CompileError,
-                   ~r/defines query\/3, but metrics no longer query their data.*upgrading to v0\.25/s,
+                   ~r/defines query\/3, but metrics no longer query their data.*upgrading to v0\.26/s,
                    fn ->
                      Code.compile_string(code)
                    end
@@ -32,7 +32,7 @@ defmodule Backpex.MetricTest do
       """
 
       assert_raise CompileError,
-                   ~r/defines data\/2, but Backpex calls data\/3 with the query.*upgrading to v0\.25/s,
+                   ~r/defines data\/2, but Backpex calls data\/3 with the query.*upgrading to v0\.26/s,
                    fn ->
                      Code.compile_string(code)
                    end

@@ -175,7 +175,7 @@ defmodule Backpex.ExprTest do
 
     test "refuses the condition tuples of earlier versions and other terms" do
       assert_raise ArgumentError,
-                   ~r/expected an expression such as expr\(published == true\).*upgrading to v0\.25/s,
+                   ~r/expected an expression such as expr\(published == true\).*upgrading to v0\.26/s,
                    fn ->
                      Expr.normalize({:==, :published, true})
                    end

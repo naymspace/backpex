@@ -33,6 +33,7 @@ defmodule Backpex.Fields.InlineCRUDTest do
 
     schema "products" do
       embeds_many :links, Link, on_replace: :delete
+      embeds_one :main_link, Link
       has_many :suppliers, Supplier, on_replace: :delete
     end
   end
@@ -48,6 +49,7 @@ defmodule Backpex.Fields.InlineCRUDTest do
   defp product do
     %Product{
       links: [%Link{id: "a", url: "https://a.example"}, %Link{id: "b", url: "https://b.example"}],
+      main_link: %Link{id: "c", url: "https://c.example"},
       suppliers: [%Supplier{id: 1, url: "https://a.example"}, %Supplier{id: 2, url: "https://b.example"}]
     }
   end
@@ -61,7 +63,7 @@ defmodule Backpex.Fields.InlineCRUDTest do
         [
           form: form,
           name: name,
-          field_options: %{label: "Rows"},
+          field_options: %{label: "Entries"},
           child_fields: [],
           readonly: false,
           live_resource: UntranslatedLive,
@@ -78,7 +80,7 @@ defmodule Backpex.Fields.InlineCRUDTest do
     describe "render_form/1 for #{name}" do
       @name name
 
-      test "renders a focusable, labelled delete button per row that drops the row" do
+      test "renders a focusable, labelled delete button per entry that drops the entry" do
         buttons = @name |> render_form() |> LazyHTML.query("button[name='change[#{@name}_delete][]']")
 
         assert Enum.count(buttons) == 2
@@ -92,7 +94,7 @@ defmodule Backpex.Fields.InlineCRUDTest do
         end
       end
 
-      test "moves focus to the add control only when the last row is deleted" do
+      test "moves focus to the add control only when the last entry is deleted" do
         html = render_form(@name)
 
         [add_entry_id] =
@@ -112,7 +114,7 @@ defmodule Backpex.Fields.InlineCRUDTest do
                |> Enum.empty?()
       end
 
-      test "renders one header row whose labels name the inputs of every row" do
+      test "labels the inputs of every entry with the labels of their child fields" do
         child_fields = [
           label: %{module: Backpex.Fields.Text, label: "Label"},
           url: %{module: Backpex.Fields.Text, label: "URL"}
@@ -120,26 +122,28 @@ defmodule Backpex.Fields.InlineCRUDTest do
 
         html = render_form(@name, child_fields: child_fields)
 
-        header_ids =
-          html |> LazyHTML.query("[id^='inline-crud-header-label-#{@name}-']") |> LazyHTML.attribute("id")
+        labels =
+          html
+          |> LazyHTML.query("input[aria-labelledby]")
+          |> LazyHTML.attribute("aria-labelledby")
+          |> Enum.map(fn ids ->
+            ids |> String.split() |> Enum.map(&(html |> LazyHTML.query("##{&1}") |> LazyHTML.text() |> String.trim()))
+          end)
 
-        assert header_ids == ["inline-crud-header-label-#{@name}-label", "inline-crud-header-label-#{@name}-url"]
-
-        labelledby = html |> LazyHTML.query("input[aria-labelledby]") |> LazyHTML.attribute("aria-labelledby")
-
-        assert length(labelledby) == 4
-
-        for ids <- labelledby, id <- String.split(ids) do
-          assert html |> LazyHTML.query("##{id}") |> Enum.count() == 1
-        end
+        assert labels == [["Entries", "Label"], ["Entries", "URL"], ["Entries", "Label"], ["Entries", "URL"]]
       end
 
-      test "renders no header row without rows" do
+      test "renders the column headers only for sighted admins, and only with entries" do
         child_fields = [label: %{module: Backpex.Fields.Text, label: "Label"}]
-        product = %Product{links: [], suppliers: []}
 
-        assert render_form(@name, child_fields: child_fields, product: product)
-               |> LazyHTML.query("[id^='inline-crud-header-label-']")
+        assert @name
+               |> render_form(child_fields: child_fields)
+               |> LazyHTML.query("div[aria-hidden=true]")
+               |> LazyHTML.text() =~
+                 "Label"
+
+        assert render_form(@name, child_fields: child_fields, product: %Product{links: [], suppliers: []})
+               |> LazyHTML.query("div[aria-hidden=true]")
                |> Enum.empty?()
       end
 
@@ -151,11 +155,48 @@ defmodule Backpex.Fields.InlineCRUDTest do
     end
   end
 
-  # The form of a resource action or an item action works on the base schema of the action, so the rows are looked up in
-  # the changeset of the form and no LiveResource with that schema is needed.
+  describe "render_form/1 for an embeds_one" do
+    setup do
+      %{
+        child_fields: [
+          label: %{module: Backpex.Fields.Text, label: "Label"},
+          url: %{module: Backpex.Fields.Text, label: "URL"}
+        ]
+      }
+    end
+
+    test "renders one labelled entry without controls to add, delete or reorder it", %{child_fields: child_fields} do
+      html = render_form(:main_link, child_fields: child_fields)
+
+      assert html |> LazyHTML.query("input[name='change[main_link][url]']") |> LazyHTML.attribute("value") == [
+               "https://c.example"
+             ]
+
+      assert html |> LazyHTML.query("[name^='change[main_link_']") |> Enum.empty?()
+      assert html |> LazyHTML.query("button") |> Enum.empty?()
+
+      for ids <- html |> LazyHTML.query("input[aria-labelledby]") |> LazyHTML.attribute("aria-labelledby"),
+          id <- String.split(ids) do
+        assert html |> LazyHTML.query("##{id}") |> Enum.count() == 1
+      end
+    end
+  end
+
+  # The form of another adapter has no Ecto changeset to read the cardinality from.
+  describe "render_form/1 for a form without an Ecto changeset" do
+    test "renders the entries of a list with their controls" do
+      html = render_form(:links, form: to_form(%{}, as: :change))
+
+      assert html |> LazyHTML.query("button[name='change[links_delete][]']") |> Enum.count() == 1
+      assert html |> LazyHTML.query("input[type=checkbox][name='change[links_order][]']") |> Enum.count() == 1
+    end
+  end
+
+  # The form of a resource action or an item action works on the base schema of the action, so the entries are looked up
+  # in the changeset of the form and no LiveResource with that schema is needed.
   describe "param_keys/2" do
     for {name, type, primary_key} <- [{:links, :embed, "id"}, {:suppliers, :assoc, "id"}] do
-      test "returns the keys of the rows of #{name} from the changeset of the form" do
+      test "returns the keys of the entries of #{name} from the changeset of the form" do
         child_fields = [
           label: %{module: Backpex.Fields.Text, label: "Label"},
           url: %{module: Backpex.Fields.Text, label: "URL", readonly: true}
@@ -170,7 +211,7 @@ defmodule Backpex.Fields.InlineCRUDTest do
       end
     end
 
-    test "returns no primary key for rows the changeset has no schema for" do
+    test "returns no primary key for entries the changeset has no schema for" do
       field = {:links, %{type: :embed, child_fields: [label: %{module: Backpex.Fields.Text, label: "Label"}]}}
       assigns = %{changeset: Ecto.Changeset.change({%{}, %{links: {:array, :map}}}), live_action: :resource_action}
 
@@ -182,6 +223,44 @@ defmodule Backpex.Fields.InlineCRUDTest do
     end
   end
 
+  # The container width from which the entries show as a table: about 12rem per child field.
+  describe "layout" do
+    for {count, width} <- [{1, "@sm"}, {2, "@sm"}, {3, "@xl"}, {4, "@3xl"}, {5, "@4xl"}, {6, "@4xl"}] do
+      test "switches to the table layout from #{width} with #{count} child fields" do
+        html = render_form(:links, child_fields: child_fields(unquote(count)))
+
+        assert table_widths(html) == [unquote(width)]
+      end
+    end
+
+    test "keeps the table layout at every width with `layout: :table`" do
+      html = render_form(:links, child_fields: child_fields(5), field_options: %{label: "Entries", layout: :table})
+
+      assert table_widths(html) == ["min-[0px]"]
+    end
+
+    test "keeps the stacked layout at every width with `layout: :stacked`" do
+      child_fields = [label: %{module: Backpex.Fields.Text, label: "Label", class: "w-1/3"}]
+      html = render_form(:links, child_fields: child_fields, field_options: %{label: "Entries", layout: :stacked})
+
+      assert table_widths(html) == []
+      assert html |> LazyHTML.query(".w-1\\/3.w-full\\!") |> Enum.count() == 2
+    end
+  end
+
+  defp child_fields(count) do
+    for name <- Enum.take([:a, :b, :c, :d, :e, :f], count), do: {name, %{module: Backpex.Fields.Text, label: "#{name}"}}
+  end
+
+  # The widths from which an element of the field shows as a table.
+  defp table_widths(html) do
+    html
+    |> LazyHTML.query("[class*='[display:table]']")
+    |> LazyHTML.attribute("class")
+    |> Enum.flat_map(&Regex.scan(~r/([@\w\[\]-]+):\[display:table\]/, &1, capture: :all_but_first))
+    |> List.flatten()
+  end
+
   describe "class of a child field" do
     test "is added to the header and every cell of the child field's column only" do
       child_fields = [
@@ -191,7 +270,7 @@ defmodule Backpex.Fields.InlineCRUDTest do
 
       html = render_form(:links, child_fields: child_fields)
 
-      assert column_classes(html, "w-1\\/3") == {["inline-crud-header-label-links-label"], ["label", "label"]}
+      assert column_classes(html, "w-1\\/3") == {["Label"], ["label", "label"]}
     end
 
     test "can be the result of a function" do
@@ -202,20 +281,21 @@ defmodule Backpex.Fields.InlineCRUDTest do
 
       html = render_form(:links, child_fields: child_fields)
 
-      assert column_classes(html, "w-2\\/3") == {["inline-crud-header-label-links-url"], ["url", "url"]}
+      assert column_classes(html, "w-2\\/3") == {["URL"], ["url", "url"]}
     end
   end
 
-  # Returns the ids of the header cells and the child field names of the inputs in the row cells with the class.
+  # Returns the labels of the column headers and the child field names of the inputs in the entry cells with the class.
   defp column_classes(html, class) do
-    header_ids = html |> LazyHTML.query("div.table-cell.#{class}[id]") |> LazyHTML.attribute("id")
+    header_labels =
+      html |> LazyHTML.query("div[aria-hidden=true] > .#{class}") |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
 
     input_fields =
       html
-      |> LazyHTML.query("div.table-row > div.table-cell.#{class} input[type=text]")
+      |> LazyHTML.query(".#{class} input[type=text]")
       |> LazyHTML.attribute("name")
       |> Enum.map(&(Regex.run(~r/\[(\w+)\]$/, &1, capture: :all_but_first) |> hd()))
 
-    {header_ids, input_fields}
+    {header_labels, input_fields}
   end
 end

@@ -21,7 +21,7 @@ defmodule Backpex.Test.Router do
 
     backpex_routes()
 
-    live_session :default, on_mount: [Backpex.Test.Sandbox, Backpex.InitAssigns] do
+    live_session :default, on_mount: [Fluffy.Sandbox, Backpex.InitAssigns] do
       live_resources "/users", Backpex.Test.UserLive
       live_resources "/products", Backpex.Test.ProductLive
       live_resources "/invoices", Backpex.Test.InvoiceLive, only: [:index]
@@ -44,6 +44,7 @@ defmodule Backpex.Test.Router do
       live_resources "/recording-notes", Backpex.Test.RecordingNoteLive
       live_resources "/paged-notes", Backpex.Test.PagedNoteLive
       live_resources "/pubsub-notes", Backpex.Test.PubSubNoteLive
+      live_resources "/tenant-posts", Backpex.Test.TenantPostLive
       live_resources "/order-nulls-default-users", Backpex.Test.OrderNullsDefaultUserLive
       live_resources "/order-nulls-first-users", Backpex.Test.OrderNullsFirstUserLive
       live_resources "/order-nulls-last-users", Backpex.Test.OrderNullsLastUserLive
@@ -55,6 +56,8 @@ defmodule Backpex.Test.Router do
       live_resources "/on-mount-module-notes", Backpex.Test.OnMountModuleNoteLive
       live_resources "/on-mount-tuple-notes", Backpex.Test.OnMountTupleNoteLive
       live_resources "/on-mount-list-notes", Backpex.Test.OnMountListNoteLive
+
+      live "/combobox", Backpex.Test.ComboboxLive
     end
   end
 end

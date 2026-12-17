@@ -19,6 +19,10 @@ defmodule DemoWeb.Endpoint do
       connect_info: [:peer_data, :uri, :user_agent, session: @session_options]
     ]
 
+  if Application.compile_env(:demo, :sql_sandbox) do
+    plug Phoenix.Ecto.SQL.Sandbox
+  end
+
   # Serve at "/" the static files from "priv/static" directory.
   #
   # You should set gzip to true if you are running phx.digest

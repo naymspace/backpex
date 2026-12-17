@@ -4,6 +4,7 @@ defmodule Backpex.LiveResource.IndexTest do
   import ExUnit.CaptureLog
 
   alias Backpex.LiveResource.Index
+  alias Backpex.Metrics.Value
   alias Backpex.Test.StubAdapter
   alias Phoenix.LiveView.Socket
 
@@ -26,6 +27,8 @@ defmodule Backpex.LiveResource.IndexTest do
     def config(:adapter), do: StubAdapter
     def config(:primary_key), do: :id
     def pubsub, do: [server: Backpex.LiveResource.IndexTest.PubSub, topic: "index_test"]
+    def broadcast_topics(_item), do: ["index_test"]
+    def metrics, do: []
 
     def can?(assigns, action, _item) do
       send(self(), {:can?, action, assigns})
@@ -75,6 +78,22 @@ defmodule Backpex.LiveResource.IndexTest do
     def adapter_config(:schema), do: nil
     def filters(_assigns), do: []
     def metrics, do: [balance: %{module: Backpex.LiveResource.IndexTest.DataMetric, label: "Balance"}]
+  end
+
+  defmodule MetricWithoutLabelLive do
+    @moduledoc false
+    def config(:persist), do: []
+    def adapter_config(:schema), do: nil
+    def filters(_assigns), do: []
+    def metrics, do: [total: %{module: Value, aggregate: :count}]
+  end
+
+  defmodule MetricWithoutAggregateLive do
+    @moduledoc false
+    def config(:persist), do: []
+    def adapter_config(:schema), do: nil
+    def filters(_assigns), do: []
+    def metrics, do: [total: %{module: Value, label: "Total"}]
   end
 
   defmodule LegacyField do
@@ -268,6 +287,38 @@ defmodule Backpex.LiveResource.IndexTest do
     def can?(assigns), do: Map.get(assigns, :show_filter, false)
   end
 
+  defmodule UpdatedMetricsLive do
+    @moduledoc false
+    def config(:adapter), do: StubAdapter
+    def config(:primary_key), do: :id
+    def config(:persist), do: []
+    def adapter_config(:schema), do: nil
+    def filters(_assigns), do: []
+    def metrics, do: [balance: %{module: Backpex.LiveResource.IndexTest.DataMetric, label: "Balance"}]
+  end
+
+  describe "handle_info/2 with an updated item" do
+    test "shows the updated item on the page and gets the data of the metrics again" do
+      item = %{id: 1, title: "Before"}
+      updated_item = %{id: 1, title: "After"}
+
+      socket =
+        socket(UpdatedMetricsLive, item, %{
+          stub_records: %{1 => updated_item},
+          metric_visibility: %{},
+          metrics: [],
+          query_options: %{},
+          filter_values: %{status: ["open"]}
+        })
+
+      assert {:noreply, %{assigns: assigns}} = Index.handle_info({"backpex:updated", updated_item}, socket)
+
+      assert assigns.items == [updated_item]
+      assert [balance: %{data: {:balance, %{status: ["open"]}}}] = assigns.metrics
+      assert_received {:metric_data, %{label: "Balance"}, %Backpex.Query{}, _assigns}
+    end
+  end
+
   defmodule FilterLive do
     @moduledoc false
     def filters(_assigns), do: [published: %{module: VisibleFilter, label: "Published"}]
@@ -316,6 +367,28 @@ defmodule Backpex.LiveResource.IndexTest do
       assert [balance: metric] = assigns.metrics
       refute Map.has_key?(metric, :data)
       refute_received {:metric_data, _metric, _query, _assigns}
+    end
+  end
+
+  describe "handle_event/3 toggling metrics with an invalid metric" do
+    for {live_resource, key} <- [{MetricWithoutLabelLive, :label}, {MetricWithoutAggregateLive, :aggregate}] do
+      test "raises a configuration error for a value metric without #{inspect(key)}" do
+        live_resource = unquote(live_resource)
+
+        # The metrics get hidden, so their data is not loaded: the configuration is validated either way.
+        socket = socket(live_resource, %{id: 1}, %{metric_visibility: %{}, query_options: %{}, filter_values: %{}})
+
+        message =
+          Regex.escape("""
+          Configuration error for metric "total" in "#{live_resource}".
+
+          required #{inspect(unquote(key))} option not found\
+          """)
+
+        assert_raise ArgumentError, ~r/\A#{message}/, fn ->
+          Index.handle_event("toggle_metrics", %{}, socket)
+        end
+      end
     end
   end
 

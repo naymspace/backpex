@@ -25,8 +25,7 @@ def metrics do
       label: "Published posts",
       class: "lg:w-1/4",
       aggregate: :count,
-      where: [published: true],
-      format: nil
+      where: [published: true]
     }
   ]
 end
@@ -42,13 +41,12 @@ The `Backpex.Metrics.Value` metric reads these keys from the map:
 | `:label` | string | The headline of the box |
 | `:aggregate` | `:count` or `{function, field}` | What to compute: `:count` for the number of items, or a tuple of `:count`, `:sum`, `:avg`, `:min` or `:max` and the name of a field, e.g. `{:sum, :likes}`. See `t:Backpex.Metric.aggregate/0` |
 | `:where` | expression | Limits the items the aggregate is computed from, e.g. `[published: true]`. May be left out |
+| `:ignore_filters` | list of names | Filters of the index view that don't limit the items, see [Ignoring filters](#ignoring-filters). May be left out |
 | `:select` | `dynamic` expression | Only with `Backpex.Adapters.Ecto`: what to select instead of an `:aggregate`, see [Selecting with Ecto](#selecting-with-ecto) |
-| `:format` | function with one argument or `nil` | Turns the computed value into what is displayed. With `nil` the value is displayed as it is |
-| `:class` | string | Extra CSS classes for the box, e.g. a width. May be left out |
+| `:format` | function with one argument or `nil` | Turns the computed value into what is displayed. Without it the value is displayed as it is |
+| `:class` | string, list or `nil` | Extra CSS classes for the box, e.g. a width. May be left out |
 
-> #### Info {: .info}
->
-> The options of a metric are not validated. `:module`, `:label`, `:aggregate` (or `:select`) and `:format` have no default and have to be present, so set `format: nil` if you do not need a format function.
+Backpex validates the map when the index view loads. A missing `:module`, `:label` or `:aggregate` (or `:select`), a value of the wrong type or any other key raises a configuration error that names the LiveResource and the metric.
 
 The `:where` option takes an expression, see `Backpex.Expr`. A keyword list stands for fields that equal values. For other conditions, write the expression with `Backpex.Expr.expr/1`:
 
@@ -63,8 +61,7 @@ def metrics do
       module: Backpex.Metrics.Value,
       label: "Popular posts",
       aggregate: :count,
-      where: expr(likes > 10),
-      format: nil
+      where: expr(likes > 10)
     }
   ]
 end
@@ -84,8 +81,7 @@ def metrics do
     likes_per_post: %{
       module: Backpex.Metrics.Value,
       label: "Likes per post",
-      select: dynamic([p], sum(p.likes) / count(p.id)),
-      format: nil
+      select: dynamic([p], sum(p.likes) / count(p.id))
     }
   ]
 end
@@ -107,8 +103,7 @@ all_posts: %{
   module: Backpex.Metrics.Value,
   label: "All posts",
   aggregate: :count,
-  ignore_filters: [:published],
-  format: nil
+  ignore_filters: [:published]
 }
 ```
 
@@ -145,6 +140,7 @@ You can create a custom metric by using the `metric` macro from the `BackpexWeb`
 | `render/1` | Renders the metric. The assigns contain the map from `metrics/0` as `@metric`, with the data of the metric under `:data` |
 | `format/2` | Formats the data. Backpex does not call it, your `render/1` does |
 | `data/3` | Returns the data. Receives the map from `metrics/0`, the `Backpex.Query` of the items of the index view and the assigns of the index view. May be left out |
+| `config_schema/0` | Optional. Returns the NimbleOptions schema of the keys the module reads from its map, e.g. `[label: [type: :string, required: true]]`. Backpex then rejects every other key. Without it, Backpex validates only the [options of every metric](Backpex.Metric.html#module-configuration) and passes other keys on |
 
 A metric module implements `render/1` and `format/2`. Without `data/3`, the adapter computes the data from the `:aggregate` of the metric, as for `Backpex.Metrics.Value`. With `data/3`, Backpex calls it instead of the adapter.
 
@@ -197,4 +193,4 @@ end
 
 A metric that gets its data elsewhere, as the example above, has to limit it itself, e.g. with the search term in `query.search` and the validated filter values in `assigns.filter_values`.
 
-A metric module that still defines `data/2` or `query/3` of earlier versions does not compile, see the [upgrade guide](../upgrading/v0.25.md).
+A metric module that still defines `data/2` or `query/3` of earlier versions does not compile, see the [upgrade guide](../upgrading/v0.26.md).

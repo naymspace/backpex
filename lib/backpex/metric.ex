@@ -1,5 +1,38 @@
 defmodule Backpex.Metric do
-  @moduledoc ~S"""
+  @config_schema [
+    module: [
+      doc: "The metric module, which implements the `Backpex.Metric` behaviour.",
+      type: :atom,
+      required: true
+    ],
+    aggregate: [
+      doc: """
+      The aggregate to compute, e.g. `:count` or `{:sum, :quantity}`, see the [Aggregates](#module-aggregates)
+      section. Required unless the metric module implements `c:data/3` or the metric has a `:select`.
+      """,
+      type: :any
+    ],
+    where: [
+      doc: """
+      An expression that limits the items, e.g. `[published: true]` or `expr(likes > 10)`, see `Backpex.Expr`.
+      """,
+      type: :any
+    ],
+    ignore_filters: [
+      doc:
+        "The names of filters of the index view that don't limit the items, see the [Filters](#module-filters) section.",
+      type: {:list, :atom}
+    ],
+    select: [
+      doc: """
+      Only for `Backpex.Adapters.Ecto`: a `dynamic` expression to select instead of an `:aggregate`, usually an
+      aggregate function.
+      """,
+      type: :any
+    ]
+  ]
+
+  @moduledoc """
   Behaviour implemented by all metrics.
 
   Metrics are info boxes for your resources displaying key indicators prominently on the index view in your application.
@@ -48,8 +81,31 @@ defmodule Backpex.Metric do
 
   A metric that reads its data elsewhere has to limit it itself, e.g. with the search term of `query.search` and the
   values of the filters and the current user from the assigns.
+
+  ## Configuration
+
+  `c:Backpex.LiveResource.metrics/0` returns a keyword list with one map per metric. Backpex validates each map when
+  the index view loads and raises a configuration error that names the LiveResource and the metric. Every metric
+  takes these options:
+
+  #{NimbleOptions.docs(@config_schema)}
+
+  The metric module receives the whole map in `c:render/1` and `c:data/3`, so it can read options of its own. A
+  module that implements `c:config_schema/0` returns the NimbleOptions schema of these options, as
+  `Backpex.Metrics.Value` does. Backpex then validates the map against it and rejects every key that is in neither
+  schema, e.g. a typo. For a module without `c:config_schema/0`, only the options above are validated and other keys
+  are passed on as they are.
+
+      @impl Backpex.Metric
+      def config_schema do
+        [
+          label: [type: :string, required: true],
+          color: [type: {:in, [:primary, :secondary]}]
+        ]
+      end
   """
 
+  alias Backpex.LiveResource.Config
   alias Phoenix.LiveView.Rendered
 
   @typedoc """
@@ -74,7 +130,16 @@ defmodule Backpex.Metric do
   """
   @callback data(metric :: map(), query :: Backpex.Query.t(), assigns :: map()) :: term()
 
-  @optional_callbacks data: 3
+  @doc """
+  Returns the NimbleOptions schema of the options the metric module reads from its configuration map, see the
+  [Configuration](#module-configuration) section.
+  """
+  @callback config_schema() :: keyword()
+
+  @optional_callbacks data: 3, config_schema: 0
+
+  # Compiled once: `NimbleOptions.validate/2` validates a keyword list schema itself on every call.
+  @compiled_config_schema NimbleOptions.new!(@config_schema)
 
   # Backpex no longer calls `query/3` and `data/2`, so the adapter would compute other data than the metric did. Modules
   # that only declare `@behaviour Backpex.Metric` are refused when Backpex computes the metric, see
@@ -92,13 +157,33 @@ defmodule Backpex.Metric do
           file: env.file,
           description: """
           #{inspect(env.module)} defines #{name}/#{arity}, but #{hint}. Implement Backpex.Metric.data/3 instead, see \
-          the guide on upgrading to v0.25.
+          the guide on upgrading to v0.26.
           """
       end
     end
 
     :ok
   end
+
+  @doc false
+  def validate_configs!(metrics, live_resource) do
+    Config.validate_each!(metrics, "metric", "metrics/0", live_resource, &validate_options/1)
+  end
+
+  defp validate_options(options) do
+    with {:ok, validated_options} <- Config.validate_options(options, @config_schema, @compiled_config_schema) do
+      if options[:aggregate] || options[:select] || own_data?(options[:module]) do
+        {:ok, validated_options}
+      else
+        message = "required :aggregate option not found, received options: #{inspect(Keyword.keys(options))}"
+
+        {:error, %NimbleOptions.ValidationError{key: :aggregate, message: message}}
+      end
+    end
+  end
+
+  # `data/2` is a removed callback, for which `Backpex.Resource.metrics/3` raises with a hint.
+  defp own_data?(module), do: function_exported?(module, :data, 3) or function_exported?(module, :data, 2)
 
   @doc """
   Determine if metrics are visible for given live_resource.

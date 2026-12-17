@@ -21,7 +21,13 @@ defmodule Backpex.Filter do
       A list of maps with a `:label` and a `:values` function that returns the value of the filter. See the
       [filter presets](/guides/filter/filter-presets.md) guide.
       """,
-      type: {:list, :map}
+      type:
+        {:list,
+         {:map,
+          [
+            label: [type: :string, required: true],
+            values: [type: {:fun, 0}, required: true]
+          ]}}
     ],
     can?: [
       doc: """
@@ -44,7 +50,7 @@ defmodule Backpex.Filter do
 
   ## Configuration
 
-  A LiveResource lists its filters in `c:Backpex.LiveResource.filters/0`, like its fields. Each filter is configured
+  A LiveResource lists its filters in `c:Backpex.LiveResource.filters/1`, like its fields. Each filter is configured
   with a map that names the filter module and its options. The name of the filter is the field it filters by.
 
       def filters do
@@ -71,6 +77,11 @@ defmodule Backpex.Filter do
   options.
 
   #{NimbleOptions.docs(@config_schema)}
+
+  Backpex validates the map of every filter and raises a configuration error that names the LiveResource and the
+  filter. A filter module declares options of its own with the `:config_schema` option of `use Backpex.Filter`.
+  Backpex then validates them, too, and rejects every key that is in neither schema, e.g. a typo. For a module without
+  a `:config_schema`, only the options above are validated and other keys are passed on as they are.
 
   ## Callbacks
 
@@ -161,6 +172,7 @@ defmodule Backpex.Filter do
 
   """
 
+  alias Backpex.LiveResource.Config
   alias Phoenix.LiveView.Rendered
   alias Phoenix.LiveView.Socket
 
@@ -274,15 +286,26 @@ defmodule Backpex.Filter do
 
   @doc """
   Renders the filters options form.
+
+  The assigns hold the `form`, the `field` (the name of the filter), its `label`, the current `value` and the `errors`
+  of the filter, next to the assigns of the LiveResource.
   """
   @callback render_form(Socket.assigns()) :: Rendered.t()
 
   @optional_callbacks label: 0, config_schema: 0
 
+  # Compiled once: `NimbleOptions.validate/2` validates a keyword list schema itself on every call.
+  @compiled_config_schema NimbleOptions.new!(@config_schema)
+
   @doc """
   Returns the schema of the options every filter takes.
   """
   def default_config_schema, do: @config_schema
+
+  # Returns the filters with their validated options, e.g. with the defaults of the schema of their module.
+  @doc false
+  def validate_configs!(filters, live_resource),
+    do: Config.validated_each!(filters, "filter", "filters/1", live_resource, &validate_options/1)
 
   @doc """
   Validates the options of a filter against `default_config_schema/0` and the `c:config_schema/0` of its module.
@@ -290,40 +313,22 @@ defmodule Backpex.Filter do
   Returns the filter with the validated options. Raises if an option is invalid or the filter has no label.
   """
   @spec validate_config!(t(), module()) :: t()
-  def validate_config!({name, config} = _filter, live_resource) do
-    module = Map.get(config, :module)
-    schema = @config_schema ++ module_config_schema(module)
-    options = Keyword.new(config)
+  def validate_config!(filter, live_resource) do
+    [filter] = validate_configs!([filter], live_resource)
 
-    case NimbleOptions.validate(options, schema) do
-      {:ok, validated} ->
-        validated = Map.new(validated)
+    filter
+  end
 
-        if not Map.has_key?(validated, :label) and not function_exported?(module, :label, 0) do
-          raise_config_error(name, live_resource, "required :label option not found")
-        end
+  defp validate_options(options) do
+    with {:ok, validated_options} <- Config.validate_options(options, @config_schema, @compiled_config_schema) do
+      if Keyword.has_key?(validated_options, :label) or function_exported?(options[:module], :label, 0) do
+        {:ok, validated_options}
+      else
+        message = "required :label option not found, received options: #{inspect(Keyword.keys(options))}"
 
-        {name, validated}
-
-      {:error, error} ->
-        raise_config_error(name, live_resource, error.message)
+        {:error, %NimbleOptions.ValidationError{key: :label, message: message}}
+      end
     end
-  end
-
-  defp module_config_schema(module) when is_atom(module) and not is_nil(module) do
-    if Code.ensure_loaded?(module) and function_exported?(module, :config_schema, 0),
-      do: module.config_schema(),
-      else: []
-  end
-
-  defp module_config_schema(_module), do: []
-
-  defp raise_config_error(name, live_resource, message) do
-    raise ArgumentError, """
-    Configuration error for filter "#{name}" in "#{inspect(live_resource)}".
-
-    #{message}
-    """
   end
 
   @doc """
@@ -359,10 +364,15 @@ defmodule Backpex.Filter do
       import Backpex.Expr, only: [expr: 1]
       import Ecto.Changeset
 
-      @filter_config_schema opts[:config_schema] || []
+      @filter_config_schema opts[:config_schema]
 
-      @impl Backpex.Filter
-      def config_schema, do: @filter_config_schema
+      # A module without a schema has no `config_schema/0`, so that options it doesn't declare are passed on to it.
+      if @filter_config_schema do
+        @impl Backpex.Filter
+        def config_schema, do: @filter_config_schema
+
+        defoverridable config_schema: 0
+      end
 
       @impl Backpex.Filter
       def can?(_assigns), do: true
@@ -389,7 +399,7 @@ defmodule Backpex.Filter do
       def condition(_filter, _value, _assigns) do
         raise """
         You must implement the condition/3 callback in your filter module or pass the :condition option to the \
-        filter. Filters no longer build queries with query/4, see the guide on upgrading to v0.25.
+        filter. Filters no longer build queries with query/4, see the guide on upgrading to v0.26.
 
         Example:
 
@@ -398,7 +408,7 @@ defmodule Backpex.Filter do
         """
       end
 
-      defoverridable config_schema: 0, can?: 1, type: 2, changeset: 3, validate: 3, condition: 3
+      defoverridable can?: 1, type: 2, changeset: 3, validate: 3, condition: 3
 
       @before_compile Backpex.Filter
     end
@@ -417,7 +427,7 @@ defmodule Backpex.Filter do
       raise CompileError,
         file: env.file,
         description:
-          "#{inspect(env.module)} defines #{name}/#{arity}, but #{hint}, see the guide on upgrading to v0.25."
+          "#{inspect(env.module)} defines #{name}/#{arity}, but #{hint}, see the guide on upgrading to v0.26."
     end
 
     :ok

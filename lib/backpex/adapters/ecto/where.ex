@@ -630,7 +630,11 @@ defmodule Backpex.Adapters.Ecto.Where do
   defp in_subquery({binding, _schema}, primary_key, subquery),
     do: dynamic([{^binding, item}], field(item, ^primary_key) in subquery(subquery))
 
-  defp pattern(function, value) do
+  @doc """
+  Returns the `LIKE` pattern of `contains`, `starts_with` or `ends_with` for a value. The default escape character of
+  PostgreSQL is the backslash, so escaping `\\`, `%` and `_` with it makes `LIKE` and `ILIKE` match them literally.
+  """
+  def pattern(function, value) do
     escaped = String.replace(value, ["\\", "%", "_"], &("\\" <> &1))
 
     case function do

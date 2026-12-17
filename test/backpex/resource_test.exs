@@ -13,6 +13,7 @@ defmodule Backpex.ResourceTest do
   alias Backpex.Test.LiveResources.NoAdmins
   alias Backpex.Test.LiveResources.OnlyCustomKey
   alias Backpex.Test.LiveResources.Recording
+  alias Backpex.Test.LiveResources.TenantScoped
   alias Phoenix.LiveView.Socket
 
   setup do
@@ -168,6 +169,96 @@ defmodule Backpex.ResourceTest do
     end
   end
 
+  describe "broadcast topics" do
+    setup do
+      :ok = Phoenix.PubSub.unsubscribe(LiveResources.pubsub_server(), LiveResources.pubsub_topic())
+
+      %{listeners: listen([LiveResources.pubsub_topic(), "tenant:a", "tenant:b", "tenant:c"])}
+    end
+
+    test "insert/6 broadcasts on the topics of the created item only", %{assigns: assigns, fields: f} = context do
+      item = %{id: 1, tenant: "a"}
+
+      assert {:ok, ^item} = Resource.insert(item, %{}, f, assigns, TenantScoped)
+
+      sync(context.listeners)
+      assert_received {"tenant:a", {"created", ^item}}
+      assert_received {"tenant:a", {"backpex:created", ^item}}
+      refute_received {_topic, {_event, _item}}
+    end
+
+    test "insert/6 broadcasts on every topic of an item with several", %{assigns: assigns, fields: f} = context do
+      item = %{id: 1, tenants: ["a", "c"]}
+
+      assert {:ok, ^item} = Resource.insert(item, %{}, f, assigns, TenantScoped)
+
+      sync(context.listeners)
+
+      for topic <- ["tenant:a", "tenant:c"] do
+        assert_received {^topic, {"created", ^item}}
+        assert_received {^topic, {"backpex:created", ^item}}
+      end
+
+      refute_received {_topic, {_event, _item}}
+    end
+
+    test "update/6 broadcasts once on the topics of an item that keeps them",
+         %{assigns: assigns, fields: f} = context do
+      item = %{id: 1, tenant: "a"}
+
+      assert {:ok, updated} = Resource.update(item, %{title: "New"}, f, assigns, TenantScoped)
+
+      sync(context.listeners)
+      assert_received {"tenant:a", {"updated", ^updated}}
+      assert_received {"tenant:a", {"backpex:updated", ^updated}}
+      refute_received {_topic, {_event, _item}}
+    end
+
+    test "update/6 broadcasts once on the topics of the item before and after the update",
+         %{assigns: assigns, fields: f} = context do
+      item = %{id: 1, tenant: "a"}
+
+      assert {:ok, %{tenant: "b"} = updated} = Resource.update(item, %{tenant: "b"}, f, assigns, TenantScoped)
+
+      sync(context.listeners)
+
+      for topic <- ["tenant:a", "tenant:b"] do
+        assert_received {^topic, {"updated", ^updated}}
+        assert_received {^topic, {"backpex:updated", ^updated}}
+      end
+
+      refute_received {_topic, {_event, _item}}
+    end
+
+    test "delete_all/4 broadcasts on the topics of each deleted item", %{assigns: assigns} = context do
+      item_a = %{id: 1, tenant: "a"}
+      item_b = %{id: 2, tenant: "b"}
+
+      assert {:ok, _items} = Resource.delete_all([item_a, item_b], assigns, TenantScoped)
+
+      sync(context.listeners)
+
+      for {topic, item} <- [{"tenant:a", item_a}, {"tenant:b", item_b}] do
+        assert_received {^topic, {"deleted", ^item}}
+        assert_received {^topic, {"backpex:deleted", ^item}}
+      end
+
+      refute_received {_topic, {_event, _item}}
+    end
+
+    # The adapter's `update_all` returns no rows, so the items keep their topics from before the update.
+    test "update_all/5 broadcasts on the topics of the items as passed in", %{assigns: assigns} = context do
+      item = %{id: 1, tenant: "a"}
+
+      assert {:ok, [^item]} = Resource.update_all([item], %{tenant: "b"}, assigns, TenantScoped)
+
+      sync(context.listeners)
+      assert_received {"tenant:a", {"updated", ^item}}
+      assert_received {"tenant:a", {"backpex:updated", ^item}}
+      refute_received {_topic, {_event, _item}}
+    end
+  end
+
   describe "reload/4" do
     test "returns the current records, in the order they were given", %{fields: f} do
       fresh = [%{id: 1, role: :admin}, %{id: 2, role: :user}]
@@ -314,7 +405,7 @@ defmodule Backpex.ResourceTest do
     test "refuses the updates of Ecto and unknown fields" do
       assigns = %{role: :admin}
 
-      assert_raise ArgumentError, ~r/expected the changes as a map of fields and values.*upgrading to v0\.25/s, fn ->
+      assert_raise ArgumentError, ~r/expected the changes as a map of fields and values.*upgrading to v0\.26/s, fn ->
         Resource.update_all([%{id: 1}], [set: [x: 1]], assigns, AllowAll)
       end
 
@@ -804,7 +895,7 @@ defmodule Backpex.ResourceTest do
       end
 
       assert_raise ArgumentError,
-                   ~r/implements query\/3, but metrics no longer query their data.*upgrading to v0\.25/s,
+                   ~r/implements query\/3, but metrics no longer query their data.*upgrading to v0\.26/s,
                    fn ->
                      Resource.metrics([balance: %{module: QueryMetric, label: "Balance"}], Query.new(MetricLive), %{})
                    end
@@ -817,7 +908,7 @@ defmodule Backpex.ResourceTest do
       end
 
       assert_raise ArgumentError,
-                   ~r/implements data\/2, but Backpex calls Backpex.Metric.data\/3.*upgrading to v0\.25/s,
+                   ~r/implements data\/2, but Backpex calls Backpex.Metric.data\/3.*upgrading to v0\.26/s,
                    fn ->
                      Resource.metrics(
                        [balance: %{module: LegacyDataMetric, label: "Balance"}],
@@ -839,6 +930,43 @@ defmodule Backpex.ResourceTest do
                total: {:adapter, :count, nil},
                sum: {:adapter, {:sum, :amount}, nil}
              }
+    end
+  end
+
+  # Starts a process per topic that subscribes to it and forwards each message to the test as `{topic, message}`, so a
+  # test can tell which topics a broadcast reached.
+  defp listen(topics) do
+    test_pid = self()
+
+    for topic <- topics do
+      {:ok, pid} =
+        Task.start_link(fn ->
+          :ok = Phoenix.PubSub.subscribe(LiveResources.pubsub_server(), topic)
+          send(test_pid, {:listening, topic})
+          forward(test_pid, topic)
+        end)
+
+      assert_receive {:listening, ^topic}
+      pid
+    end
+  end
+
+  defp forward(test_pid, topic) do
+    receive do
+      {:sync, ref} -> send(test_pid, {:synced, ref})
+      message -> send(test_pid, {topic, message})
+    end
+
+    forward(test_pid, topic)
+  end
+
+  # A broadcast from the test process reaches each listener before a later message of the test process does, so once
+  # every listener answered, all forwarded messages are in the mailbox and `refute_received/1` needs no timeout.
+  defp sync(listeners) do
+    for pid <- listeners do
+      ref = make_ref()
+      send(pid, {:sync, ref})
+      assert_receive {:synced, ^ref}
     end
   end
 

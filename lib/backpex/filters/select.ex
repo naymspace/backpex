@@ -8,16 +8,25 @@ defmodule Backpex.Filters.Select do
     ],
     prompt: [
       doc: """
-      The label of the empty option that selects no value or function that receives the assigns. Defaults to
+      The text that is shown while no option is selected or function that receives the assigns. Defaults to
       `"Select an option..."`.
       """,
       type: {:or, [:string, {:fun, 1}]}
+    ],
+    searchable: [
+      doc: """
+      Whether the filter renders `Backpex.HTML.Combobox.combobox/1`, whose popup has a search input that filters the
+      options, instead of `Backpex.HTML.Combobox.select/1`. Set it to `true` for options that grow with the data. It
+      depends on the options the filter can have, not on how many there are at the moment.
+      """,
+      type: :boolean,
+      default: false
     ]
   ]
 
   @moduledoc """
-  The select filter renders a select box with the given options. It keeps the items whose field equals the selected
-  value.
+  The select filter renders a `Backpex.HTML.Combobox.select/1`, or a `Backpex.HTML.Combobox.combobox/1` with a search
+  input, with the given options. It keeps the items whose field equals the selected value.
 
   ## Filter-specific options
 
@@ -60,6 +69,9 @@ defmodule Backpex.Filters.Select do
         ]
       end
 
+  The filter renders a select without a search input. Implement `c:Backpex.Filters.Select.searchable/0` to return
+  `true` for a combobox with a search input, e.g. for options that grow with the data.
+
   > #### `use Backpex.Filters.Select` {: .info}
   >
   > When you `use Backpex.Filters.Select`, the `Backpex.Filters.Select` module will set `@behavior Backpex.Filters.Select`.
@@ -68,6 +80,8 @@ defmodule Backpex.Filters.Select do
   """
   use BackpexWeb, :filter
   use Backpex.Filter, config_schema: @config_schema
+
+  alias Backpex.HTML.Combobox
 
   require Backpex
 
@@ -81,6 +95,15 @@ defmodule Backpex.Filters.Select do
   """
   @callback options(assigns :: map()) :: [{String.t() | atom(), String.t() | atom()}]
 
+  @doc """
+  Whether the filter renders `Backpex.HTML.Combobox.combobox/1`, whose popup has a search input that filters the
+  options, instead of `Backpex.HTML.Combobox.select/1`. It depends on the options the filter can have, not on how many
+  there are at the moment. Defaults to `false`.
+  """
+  @callback searchable :: boolean()
+
+  @optional_callbacks searchable: 0
+
   defmacro __using__(_opts) do
     quote do
       @behaviour Backpex.Filters.Select
@@ -91,7 +114,7 @@ defmodule Backpex.Filters.Select do
       alias Backpex.Filters.Select, as: SelectFilter
 
       @impl Backpex.Filter
-      def config_schema, do: SelectFilter.module_config_schema(&options/1, &prompt/0)
+      def config_schema, do: SelectFilter.module_config_schema(&options/1, &prompt/0, searchable())
 
       @impl Backpex.Filter
       defdelegate type(filter, assigns), to: SelectFilter
@@ -108,16 +131,30 @@ defmodule Backpex.Filters.Select do
       @impl Backpex.Filter
       defdelegate render_form(assigns), to: SelectFilter
 
-      defoverridable config_schema: 0, type: 2, changeset: 3, condition: 3, render: 1, render_form: 1
+      @impl Backpex.Filters.Select
+      def searchable, do: false
+
+      defoverridable config_schema: 0,
+                     type: 2,
+                     changeset: 3,
+                     condition: 3,
+                     render: 1,
+                     render_form: 1,
+                     searchable: 0
     end
   end
 
   @doc false
   # The config schema of a module that uses this module: its callbacks are the defaults of the options.
-  def module_config_schema(options_fun, prompt_fun) do
-    @config_schema
+  def module_config_schema(options_fun, prompt_fun, searchable),
+    do: put_callback_defaults(@config_schema, options_fun, prompt_fun, searchable)
+
+  @doc false
+  def put_callback_defaults(config_schema, options_fun, prompt_fun, searchable) do
+    config_schema
     |> Keyword.update!(:options, &(&1 |> Keyword.delete(:required) |> Keyword.put(:default, options_fun)))
     |> Keyword.update!(:prompt, &Keyword.put(&1, :default, fn _assigns -> prompt_fun.() end))
+    |> Keyword.update!(:searchable, &Keyword.put(&1, :default, searchable))
   end
 
   @impl Backpex.Filter
@@ -166,6 +203,7 @@ defmodule Backpex.Filters.Select do
   attr :field, :atom, required: true, doc: "the name of the filter"
   attr :value, :any, required: true, doc: "the selected value"
   attr :live_resource, :atom, required: true, doc: "the LiveResource"
+  attr :label, :string, default: nil, doc: "the label of the filter, the accessible name of the combobox"
   attr :errors, :list, default: [], doc: "the errors of the value"
 
   @impl Backpex.Filter
@@ -174,24 +212,22 @@ defmodule Backpex.Filters.Select do
       assigns
       |> assign(:options, options(assigns.filter, assigns))
       |> assign(:prompt, prompt(assigns.filter, assigns))
+      |> assign(:searchable, searchable?(assigns.filter))
 
     ~H"""
-    <select
+    <Combobox.field_select
       id={@form[@field].id}
       name={@form[@field].name}
-      class={[
-        "select select-sm",
-        @errors != [] && "select-error bg-error/10"
-      ]}
-      aria-label={@prompt}
-    >
-      <button>
-        <selectedcontent></selectedcontent>
-      </button>
-      <option value="">{@prompt}</option>
-      {Phoenix.HTML.Form.options_for_select(@options, selected(@value))}
-    </select>
-    <.error :for={msg <- @errors} class="mt-1">{msg}</.error>
+      value={@value}
+      options={@options}
+      size="sm"
+      placeholder={to_string(@prompt)}
+      clearable
+      search={@searchable}
+      errors={@errors}
+      live_resource={@live_resource}
+      aria-label={@label || to_string(@prompt)}
+    />
     """
   end
 
@@ -213,6 +249,11 @@ defmodule Backpex.Filters.Select do
       options -> options
     end
   end
+
+  @doc """
+  Returns whether a select filter has a search input: its `:searchable` option, `false` by default.
+  """
+  def searchable?({_name, config}), do: Map.get(config, :searchable) == true
 
   @doc """
   Returns the prompt of a select filter: its `:prompt` option, the result of it if it is a function, or

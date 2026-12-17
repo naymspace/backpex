@@ -11,9 +11,9 @@ defmodule Backpex.LiveResource.Show do
 
   def mount(params, _session, socket, live_resource) do
     socket
-    |> Backpex.LiveResource.maybe_subscribe_to_pubsub(live_resource)
     |> assign(:live_resource, live_resource)
-    |> assign(:panels, live_resource.panels())
+    |> Backpex.LiveResource.maybe_subscribe_to_pubsub(live_resource)
+    |> assign(:panels, Backpex.LiveResource.Config.validate_panels!(live_resource.panels(), live_resource))
     |> assign(:fluid?, live_resource.config(:fluid?))
     |> assign(:fields, live_resource.fields(:show, socket.assigns))
     |> assign(:page_title, live_resource.singular_name())
@@ -30,7 +30,7 @@ defmodule Backpex.LiveResource.Show do
     |> noreply()
   end
 
-  # The topic carries the events of all items of the resource. Only an update of the shown item is read. `:return_to`
+  # The topics carry the events of other items too. Only an update of the shown item is read. `:return_to`
   # stays as it is: while the confirmation dialog of an item action is open, it is where the action leads afterwards.
   def handle_info({"backpex:updated", updated_item}, socket) do
     %{live_resource: live_resource, item: item} = socket.assigns
@@ -89,7 +89,13 @@ defmodule Backpex.LiveResource.Show do
   end
 
   defp assign_item_actions(socket) do
-    item_actions = ItemAction.default_actions() |> socket.assigns.live_resource.item_actions()
+    %{live_resource: live_resource} = socket.assigns
+
+    item_actions =
+      ItemAction.default_actions()
+      |> live_resource.item_actions()
+      |> ItemAction.validate_configs!(live_resource)
+
     assign(socket, :item_actions, item_actions)
   end
 

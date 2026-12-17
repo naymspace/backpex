@@ -1,7 +1,7 @@
 defmodule Backpex.MixProject do
   use Mix.Project
 
-  @version "0.24.0"
+  @version "0.25.1"
 
   @source_url "https://github.com/naymspace/backpex"
   @changelog_url "https://github.com/naymspace/backpex/releases"
@@ -60,7 +60,7 @@ defmodule Backpex.MixProject do
   end
 
   # `mix usage_rules.sync` links the rules of these packages at the end of CODING_STANDARDS.md. It only sees dev
-  # dependencies, so CODING_STANDARDS.md links the rules of the test-only `phoenix_test_playwright` by hand.
+  # dependencies, so CODING_STANDARDS.md links the rules of the test-only `fluffy` by hand.
   defp usage_rules do
     [
       file: "CODING_STANDARDS.md",
@@ -77,7 +77,7 @@ defmodule Backpex.MixProject do
       # development
       {:ex_doc, "~> 0.40", only: [:dev, :test], runtime: false},
       {:makeup_eex, "~> 2.0", only: [:dev, :test], runtime: false},
-      {:makeup_syntect, "~> 0.1.3", only: [:dev, :test], runtime: false},
+      {:makeup_syntect, "~> 0.2.0", only: [:dev, :test], runtime: false},
       {:credo, ">= 0.0.0", only: [:dev, :test], runtime: false},
       {:mix_audit, "~> 2.0", only: [:dev, :test], runtime: false},
       {:sobelow, ">= 0.0.0", only: [:dev, :test]},
@@ -94,16 +94,16 @@ defmodule Backpex.MixProject do
       # phoenix
       {:phoenix, ">= 1.7.6 and < 1.9.0"},
       {:phoenix_html, "~> 4.1"},
-      {:phoenix_html_helpers, "~> 1.0"},
       {:phoenix_live_view, "~> 1.1"},
 
       # adapters
       {:ecto, "~> 3.6"},
-      {:postgrex, ">= 0.0.0"},
+      # Only names a struct that `Backpex.ItemActions.Delete` matches on, so apps bring it themselves.
+      {:postgrex, ">= 0.0.0", optional: true},
       {:phoenix_ecto, "~> 4.4"},
 
       # generators
-      {:igniter, "~> 0.8", optional: true},
+      {:igniter, "~> 0.9", optional: true},
       {:igniter_js, "~> 0.5", optional: true}
     ] ++ integration_test_deps()
   end
@@ -114,7 +114,7 @@ defmodule Backpex.MixProject do
         {:ecto_sql, "~> 3.10", only: :test},
         {:bandit, "~> 1.14", only: :test},
         {:phoenix_test, "~> 0.13.0", only: :test, runtime: false},
-        {:phoenix_test_playwright, "~> 0.19.0", only: :test, runtime: false},
+        {:fluffy, "~> 0.9.1", only: :test},
         {:a11y_audit, "~> 0.5.0", only: :test},
         {:ex_machina, "~> 2.8", only: :test},
         {:money, "~> 1.14", only: :test}
@@ -141,11 +141,8 @@ defmodule Backpex.MixProject do
     [
       lint: lint(),
       ci: ci(),
-      "assets.build": [
-        "esbuild module",
-        "esbuild main"
-      ],
-      "assets.watch": "esbuild module --watch",
+      "assets.build": "run --no-start --no-compile scripts/build_assets.exs",
+      "assets.watch": "run --no-start --no-compile scripts/build_assets.exs --watch",
       "assets.check": ["assets.build", "cmd ./scripts/check_assets.sh"]
     ]
   end
@@ -286,6 +283,7 @@ defmodule Backpex.MixProject do
       "guides/translations/translations.md",
 
       # Upgrade Guides
+      "guides/upgrading/v0.26.md",
       "guides/upgrading/v0.25.md",
       "guides/upgrading/v0.24.md",
       "guides/upgrading/v0.23.md",

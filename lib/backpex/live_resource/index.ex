@@ -22,9 +22,9 @@ defmodule Backpex.LiveResource.Index do
   def mount(params, session, socket, live_resource) do
     socket =
       socket
-      |> LiveResource.maybe_subscribe_to_pubsub(live_resource)
       |> assign(:live_resource, live_resource)
-      |> assign(:panels, live_resource.panels())
+      |> LiveResource.maybe_subscribe_to_pubsub(live_resource)
+      |> assign(:panels, LiveResource.Config.validate_panels!(live_resource.panels(), live_resource))
       |> assign(:fluid?, live_resource.config(:fluid?))
       |> assign(:fields, live_resource.fields(socket.assigns.live_action, socket.assigns))
       |> assign(:index_edits, %{})
@@ -481,6 +481,8 @@ defmodule Backpex.LiveResource.Index do
   defp apply_filter_change(socket, new_filters) do
     %{live_resource: live_resource, query_options: query_options, params: params} = socket.assigns
 
+    new_filters = drop_form_params(new_filters)
+
     to =
       Router.get_path(
         socket,
@@ -496,6 +498,20 @@ defmodule Backpex.LiveResource.Index do
     |> LiveView.push_patch(to: to)
     |> noreply()
   end
+
+  # The filter form sends params of LiveView next to the filter values: `_unused_<name>` for every input the admin has
+  # not used yet and the `_persistent_id` of `inputs_for`, for a range filter both inside its map. They describe the
+  # form and are no filter values, so a filter change neither patches them into the URL nor persists them, and drops
+  # the ones the current URL or the persisted filters carry.
+  defp drop_form_params(%{} = params) when not is_struct(params) do
+    for {key, value} <- params, not form_param?(key), into: %{}, do: {key, drop_form_params(value)}
+  end
+
+  defp drop_form_params(value), do: value
+
+  defp form_param?("_unused_" <> _name), do: true
+  defp form_param?("_persistent_id"), do: true
+  defp form_param?(_key), do: false
 
   # The filter params of the current URL or persisted filters without values that failed to cast to their filter's
   # type, so a filter change neither carries nor persists them again.
@@ -630,7 +646,7 @@ defmodule Backpex.LiveResource.Index do
 
     case Resource.get(primary_value, fields, socket.assigns, live_resource) do
       {:ok, nil} ->
-        # The row left the item query's scope between the broadcast and this read. Treat it like a
+        # The row left the scope of the LiveResource between the broadcast and this read. Treat it like a
         # deletion rather than putting `nil` into `items` or `selected_items`, where it would reach
         # the user's `can?/3` on the next render.
         socket
@@ -646,7 +662,13 @@ defmodule Backpex.LiveResource.Index do
         |> assign_field_index_assigns()
         |> assign(:selected_items, replace.(socket.assigns.selected_items))
         |> update(:row_action_items, &(&1 && replace.(&1)))
+        |> refresh_metrics()
     end
+  end
+
+  # The update may have changed the values the metrics aggregate, though the rows and their count stayed.
+  defp refresh_metrics(%{assigns: %{live_resource: live_resource}} = socket) do
+    if live_resource.metrics() == [], do: socket, else: maybe_assign_metrics(socket)
   end
 
   defp drop_index_edits(socket, primary_value) do
@@ -659,7 +681,7 @@ defmodule Backpex.LiveResource.Index do
   end
 
   # A row on this page always needs a refresh. For any other row, a broadcast cannot tell whether
-  # the record was ever in this view's scope: with a scoped item query most of them never were, and
+  # the record was ever in this view's scope: with a `scope/1` most of them never were, and
   # a full refresh for each would re-run the list and metrics queries for nothing. Recount instead,
   # and refresh only when the count moved — the row was on another page, so the total, the metrics
   # and possibly the rows on this page have shifted. An updated row that is not on this page is
@@ -730,7 +752,13 @@ defmodule Backpex.LiveResource.Index do
   end
 
   defp assign_item_actions(socket) do
-    item_actions = ItemAction.default_actions() |> socket.assigns.live_resource.item_actions()
+    %{live_resource: live_resource} = socket.assigns
+
+    item_actions =
+      ItemAction.default_actions()
+      |> live_resource.item_actions()
+      |> ItemAction.validate_configs!(live_resource)
+
     assign(socket, :item_actions, item_actions)
   end
 
@@ -746,7 +774,9 @@ defmodule Backpex.LiveResource.Index do
     # The id comes from the URL: resolve it against the registered resource actions instead of
     # atomizing it, so an unknown action is a 404 rather than an ArgumentError.
     {id, action} =
-      LiveResource.fetch_action!(live_resource.resource_actions(), socket.assigns.params["backpex_id"])
+      live_resource
+      |> resource_actions()
+      |> LiveResource.fetch_action!(socket.assigns.params["backpex_id"])
 
     Authorization.authorize!(live_resource, socket.assigns, id, nil)
 
@@ -760,6 +790,10 @@ defmodule Backpex.LiveResource.Index do
     |> apply_index()
     |> assign(:changeset_function, changeset_function)
     |> LiveResource.assign_changeset(changeset_function, item, action.module.fields(), :resource_action)
+  end
+
+  defp resource_actions(live_resource) do
+    Backpex.ResourceAction.validate_configs!(live_resource.resource_actions(), live_resource)
   end
 
   defp apply_index(socket) do
@@ -833,7 +867,7 @@ defmodule Backpex.LiveResource.Index do
     |> assign(:filter_values, filter_values)
     |> assign(:orderable_fields, orderable_fields)
     |> assign(:searchable_fields, LiveResource.searchable_fields(fields))
-    |> assign(:resource_actions, live_resource.resource_actions())
+    |> assign(:resource_actions, resource_actions(live_resource))
     |> assign(:action_to_confirm, nil)
     |> assign(:selected_items, [])
     |> assign(:select_all, false)
@@ -1020,7 +1054,7 @@ defmodule Backpex.LiveResource.Index do
 
   defp maybe_assign_metrics(socket) do
     %{live_resource: live_resource, metric_visibility: metric_visibility} = socket.assigns
-    metrics = live_resource.metrics()
+    metrics = live_resource.metrics() |> Backpex.Metric.validate_configs!(live_resource)
 
     data =
       if metrics != [] and Backpex.Metric.metrics_visible?(metric_visibility, live_resource),
