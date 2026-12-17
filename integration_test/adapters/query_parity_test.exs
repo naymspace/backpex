@@ -297,18 +297,19 @@ defmodule Backpex.Integration.Adapters.QueryParityTest do
     end
   end
 
-  # The queries below differ between the Ecto adapter and Backpex in memory. Each test is skipped with the difference
-  # as its reason, and passes once both agree. Run them with `mix test --include skip`.
-  describe "known differences" do
-    @tag skip: "the Ecto adapter takes % and _ in a search term as wildcards of ILIKE, in memory they are literal"
-    test "a search for % or _ keeps the same posts" do
+  describe "a search for LIKE wildcards" do
+    test "keeps the same posts" do
       assert_parity(PostLive, [
         search(PostLive, "%", [:title]),
         search(PostLive, "_", [:title]),
         search(PostLive, "t_N", [:title])
       ])
     end
+  end
 
+  # The queries below differ between the Ecto adapter and Backpex in memory. Each test is skipped with the difference
+  # as its reason, and passes once both agree. Run them with `mix test --include skip`.
+  describe "known differences" do
     @tag skip: "PostgreSQL orders strings by the collation of the database, Backpex in memory by their code points"
     test "strings in both cases sort and compare the same" do
       names = PostLive |> Query.new() |> Query.aggregate(:min, {:min, :title}) |> Query.aggregate(:max, {:max, :title})
