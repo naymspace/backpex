@@ -690,6 +690,12 @@ defmodule Backpex.HTML.Combobox.Core do
     end
   end
 
+  @doc """
+  Whether a submitted value can be the value of an option, i.e. whether it has a text form. The value of a form comes
+  from its params, and a client can send any params, e.g. a nested map.
+  """
+  def option_value?(value), do: not is_list(value) and String.Chars.impl_for(value) != nil
+
   # The selected values that are no option, as options labelled by `selected_options` or by the value itself.
   defp value_options(normalized, selected_values, selected_options) do
     known = normalized |> index_entries() |> flat_options() |> MapSet.new(& &1.value)
@@ -707,13 +713,16 @@ defmodule Backpex.HTML.Combobox.Core do
   defp selected_values(value, true = _multiple) do
     value
     |> List.wrap()
+    |> Enum.filter(&option_value?/1)
     |> Enum.map(&stringify/1)
     |> Enum.reject(&(&1 == ""))
     |> Enum.uniq()
   end
 
   defp selected_values(value, false = _multiple) do
-    value |> List.wrap() |> List.first() |> stringify() |> List.wrap() |> Enum.reject(&(&1 == ""))
+    value = value |> List.wrap() |> List.first()
+
+    if option_value?(value), do: value |> stringify() |> List.wrap() |> Enum.reject(&(&1 == "")), else: []
   end
 
   defp option_lookup(options, selected_options) do

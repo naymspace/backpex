@@ -141,6 +141,7 @@ defmodule Backpex.Fields.BelongsTo do
   alias Backpex.Authorization
   alias Backpex.Fields.OptionsQuery
   alias Backpex.HTML.Combobox
+  alias Backpex.HTML.Combobox.Core
   alias Backpex.Resource
   alias Backpex.Router
 
@@ -597,7 +598,11 @@ defmodule Backpex.Fields.BelongsTo do
   end
 
   defp find_option(_options, value) when value in [nil, ""], do: nil
-  defp find_option(options, value), do: Enum.find(options, fn {_label, key} -> to_string(key) == to_string(value) end)
+
+  defp find_option(options, value) do
+    if Core.option_value?(value),
+      do: Enum.find(options, fn {_label, key} -> to_string(key) == to_string(value) end)
+  end
 
   defp fetch_option(_assigns, value, _opts) when value in [nil, ""], do: nil
 
