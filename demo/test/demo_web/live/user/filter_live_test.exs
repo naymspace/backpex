@@ -8,9 +8,9 @@ defmodule DemoWeb.Live.User.FilterLiveTest do
     test "renders the options of its configuration", %{conn: conn} do
       conn
       |> visit(~p"/admin/users")
-      |> assert_has("select[name='filters[role]'] option", text: "Select an option...")
-      |> assert_has("select[name='filters[role]'] option[value='admin']", text: "Admin")
-      |> assert_has("select[name='filters[age]'] option[value='minor']", text: "Under 18")
+      |> assert_has("#filter-form_role [data-part=placeholder]", text: "Select an option...")
+      |> assert_has("#filter-form_role [role=option][data-value=admin]", text: "Admin")
+      |> assert_has("#filter-form_age [role=option][data-value=minor]", text: "Under 18")
     end
 
     test "filters users by an enum value", %{conn: conn} do
