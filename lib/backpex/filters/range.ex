@@ -28,6 +28,10 @@ defmodule Backpex.Filters.Range do
 
   require Backpex
 
+  @integer_range -2_147_483_648..2_147_483_647//1
+  @bigint_min -9_223_372_036_854_775_808
+  @bigint_max 9_223_372_036_854_775_807
+
   @doc """
   The type return value defines the rendered input fields of the range filter.
   """
@@ -244,13 +248,44 @@ defmodule Backpex.Filters.Range do
 
   def query(query, type, attribute, %{"start" => start_at, "end" => end_at}, assigns) do
     parse_type = parse_type(type, attribute, assigns)
+    boundaries = {parse(parse_type, start_at), parse(parse_type, end_at, true)}
 
-    {parse(parse_type, start_at), parse(parse_type, end_at, true)}
-    |> do_query(query, attribute)
+    if parse_type == :integer and beyond_integer?(boundaries),
+      do: bigint_query(boundaries, query, attribute),
+      else: do_query(boundaries, query, attribute)
   end
 
   def query(query, _type, _attribute, _params, _assigns) do
     query
+  end
+
+  defp beyond_integer?({start_at, end_at}) do
+    Enum.any?([start_at, end_at], &(&1 && &1 not in @integer_range))
+  end
+
+  # PostgreSQL takes the type of a parameter from the column, so a boundary beyond the range of an `integer` column
+  # can't be encoded. A `bigint` parameter compares with every integer column. A boundary beyond the range of a `bigint`
+  # is beyond every value of the column: it either keeps all values or none.
+  defp bigint_query({start_at, end_at}, query, attribute) do
+    query
+    |> bigint_start(start_at, attribute)
+    |> bigint_end(end_at, attribute)
+  end
+
+  defp bigint_start(query, nil, _attribute), do: query
+  defp bigint_start(query, start_at, _attribute) when start_at > @bigint_max, do: where(query, false)
+
+  defp bigint_start(query, start_at, attribute) do
+    start_at = max(start_at, @bigint_min)
+    where(query, [x], field(x, ^attribute) >= type(^start_at, :integer))
+  end
+
+  defp bigint_end(query, nil, _attribute), do: query
+  defp bigint_end(query, end_at, _attribute) when end_at < @bigint_min, do: where(query, false)
+
+  defp bigint_end(query, end_at, attribute) do
+    end_at = min(end_at, @bigint_max)
+    where(query, [x], field(x, ^attribute) <= type(^end_at, :integer))
   end
 
   def do_query({nil, nil}, query, _attribute), do: query

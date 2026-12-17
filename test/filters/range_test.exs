@@ -108,6 +108,20 @@ defmodule Backpex.Filters.RangeTest do
       assert [%{params: [{2, _start_type}, {10, _end_type}]}] = query.wheres
       assert {%Ecto.Query{}, _params, _key} = plan(query)
     end
+
+    # PostgreSQL would take the type of the parameter from the column, which can't hold the value.
+    test "compares with a bigint if a value is beyond the range of an integer" do
+      params = %{"start" => "-3000000000", "end" => "100000000000000000000"}
+      base_query = from(TestItem)
+
+      query = RangeFilter.query(base_query, :number, :quantity, params, @assigns)
+
+      assert [start_where, end_where] = query.wheres
+      assert Macro.to_string(start_where.expr) == "&0.quantity() >= type(^0, :integer)"
+      assert start_where.params == [{-3_000_000_000, :integer}]
+      assert Macro.to_string(end_where.expr) == "&0.quantity() <= type(^0, :integer)"
+      assert end_where.params == [{9_223_372_036_854_775_807, :integer}]
+    end
   end
 
   describe "filter validation and query on an integer field" do
