@@ -126,7 +126,48 @@ defmodule Backpex.Integration.Adapters.QueryParityTest do
         expr(not (user.age == 30 or category.name == "Tech")),
         expr(user.age == 30 and category.name == "News"),
         expr(not (user.age == 30 and category.name == "News")),
-        expr(user.first_name == user.last_name)
+        expr(user.first_name == user.last_name),
+        expr(user.age < 26),
+        expr(user.age <= 25)
+      ])
+    end
+
+    test "keep the same posts for comparisons of two values" do
+      assert_parity(PostLive, [
+        expr(likes < user.age),
+        expr(likes <= user.age),
+        expr(likes > user.age),
+        expr(likes >= user.age),
+        expr(likes * 2 >= 14),
+        expr(likes - 5 < 1),
+        expr(300 - likes <= 250)
+      ])
+    end
+
+    test "keep the same items for an integer beyond the range of the column" do
+      for integer <- [3_000_000_000, 10 ** 20, -3_000_000_000, -(10 ** 20)] do
+        assert_parity(PostLive, [
+          expr(likes == ^integer),
+          expr(likes != ^integer),
+          expr(likes < ^integer),
+          expr(likes <= ^integer),
+          expr(likes > ^integer),
+          expr(likes >= ^integer),
+          expr(user.age != ^integer)
+        ])
+      end
+    end
+
+    test "keep the same items for aggregates of related items" do
+      posts = fn kind -> Backpex.Expr.aggregate(kind, :posts, value: expr(likes)) end
+
+      assert_parity(UserLive, [
+        expr(^posts.(:avg) == 100),
+        expr(^posts.(:avg) < 6),
+        expr(^posts.(:min) == 0),
+        expr(^posts.(:max) == 200),
+        expr(^posts.(:sum) >= 7),
+        expr(not (^posts.(:max) > 5))
       ])
     end
 
@@ -139,6 +180,8 @@ defmodule Backpex.Integration.Adapters.QueryParityTest do
         expr(exists(tags, is_nil(name))),
         expr(exists(tags, not is_nil(name))),
         expr(not exists(tags, not is_nil(name))),
+        # Any related item.
+        %Backpex.Expr.Exists{path: [:tags], where: nil},
         expr(user.username == "ann" and exists(tags, name == "elixir")),
         expr(user.username == "bob" or not exists(tags, name == "elixir"))
       ])

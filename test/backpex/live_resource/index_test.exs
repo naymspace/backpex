@@ -343,6 +343,47 @@ defmodule Backpex.LiveResource.IndexTest do
     end
   end
 
+  defmodule Tag do
+    @moduledoc false
+    use Ecto.Schema
+
+    embedded_schema do
+      field :post_id, :integer
+    end
+  end
+
+  defmodule TaggedPost do
+    @moduledoc false
+    use Ecto.Schema
+
+    embedded_schema do
+      has_many :tags, Backpex.LiveResource.IndexTest.Tag, foreign_key: :post_id
+    end
+  end
+
+  defmodule TaggedPostLive do
+    @moduledoc false
+    def config(:adapter), do: Backpex.Adapters.Ecto
+  end
+
+  describe "handle_info/2 with an association of a form in a modal" do
+    test "puts it into the changeset and keeps it for the next changeset" do
+      changeset = Ecto.Changeset.change(%TaggedPost{id: 1, tags: []})
+      socket = socket(TaggedPostLive, %{id: 1}, %{changeset: changeset, assocs: [other: []]})
+
+      assert {:noreply, %{assigns: assigns}} = Index.handle_info({:put_assoc, {:tags, [%{post_id: 1}]}}, socket)
+
+      assert [%Ecto.Changeset{action: :insert}] = assigns.changeset.changes.tags
+      assert Enum.sort(assigns.assocs) == [other: [], tags: [%{post_id: 1}]]
+    end
+
+    test "ignores it without an open modal" do
+      socket = socket(TaggedPostLive, %{id: 1}, %{changeset: nil})
+
+      assert Index.handle_info({:put_assoc, {:tags, []}}, socket) == {:noreply, socket}
+    end
+  end
+
   describe "handle_event/3 toggling metrics" do
     test "gets the data of a metric that implements data/3 from the query and the assigns" do
       socket =

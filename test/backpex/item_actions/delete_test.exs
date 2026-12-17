@@ -31,6 +31,8 @@ defmodule Backpex.ItemActions.DeleteTest do
       end
     end
 
+    def on_item_deleted(_socket, %{raise: true}), do: raise("no disk space")
+
     def on_item_deleted(socket, item) do
       send(self(), {:on_item_deleted, item})
       socket
@@ -89,6 +91,16 @@ defmodule Backpex.ItemActions.DeleteTest do
       assert {:ok, %Socket{assigns: %{flash: %{"error" => message}}}} = result
       assert message == "An error occurred while deleting 2 Items! The items are used elsewhere."
       refute_received {:on_item_deleted, _item}
+    end
+  end
+
+  describe "handle/3 with an exception" do
+    test "shows an error and logs the exception" do
+      {result, log} = with_log(fn -> Delete.handle(socket(), [%{id: 1, raise: true}], %{}) end)
+
+      assert {:ok, %Socket{assigns: %{flash: flash}}} = result
+      assert flash == %{"error" => "An error occurred while deleting the Item!"}
+      assert log =~ "no disk space"
     end
   end
 

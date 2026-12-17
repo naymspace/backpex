@@ -241,6 +241,18 @@ defmodule Backpex.Fields.OptionsQueryTest do
     end
   end
 
+  describe "same_value?/2" do
+    test "compares the submitted value with the stored one in its string form" do
+      assert OptionsQuery.same_value?(1, "1")
+      assert OptionsQuery.same_value?(1, 1)
+      refute OptionsQuery.same_value?(1, "01")
+      refute OptionsQuery.same_value?(nil, "")
+      # A crafted client can submit any params.
+      refute OptionsQuery.same_value?(1, %{"id" => "1"})
+      refute OptionsQuery.same_value?(1, ["1"])
+    end
+  end
+
   describe "key/1" do
     test "changes only with the options" do
       options_query = fn query, assigns -> where(query, [user], user.id > ^assigns.min_id) end

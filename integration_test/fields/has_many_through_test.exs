@@ -89,6 +89,23 @@ defmodule Backpex.Integration.Fields.HasManyThroughTest do
       assert linked_addresses(user) == []
     end
 
+    # A crafted client can submit any params.
+    test "refuses a submitted value that is no id" do
+      live_resource = Backpex.Test.UserRelationOptionsLive
+      assigns = %{live_resource: live_resource, live_action: :edit}
+      fields = Backpex.LiveResource.fields(live_resource, :edit, assigns)
+      attrs = %{"users_addresses" => %{"0" => %{"address_id" => %{"id" => "1"}}}}
+
+      changeset =
+        :user
+        |> insert()
+        |> Repo.preload(:users_addresses)
+        |> Ecto.Changeset.change()
+        |> HasManyThrough.before_changeset(attrs, [], {:addresses, fields[:addresses]}, assigns)
+
+      assert [{_field, {"is invalid", [validation: :inclusion]}}] = changeset.errors
+    end
+
     test "links a child that is an option", %{conn: conn, german: german} do
       user = insert(:user)
 

@@ -45,16 +45,6 @@ defmodule Backpex.Adapters.Ecto.Where do
   Adds the expression to the query as a `where` clause. Keeps the query for a `nil` expression. `aggregates` are the
   joined aggregates of `join_aggregates/3`.
   """
-  def where_expr(query, expression, aggregates \\ %{})
-
-  def where_expr(_query, %Ecto.Query.DynamicExpr{} = expression, _aggregates) do
-    raise ArgumentError, """
-    expected an expression, got an Ecto dynamic expression: #{inspect(expression)}
-
-    Wrap it with Backpex.Expr.native(Backpex.Adapters.Ecto, dynamic(...)), see Backpex.Expr.
-    """
-  end
-
   def where_expr(query, expression, aggregates) do
     case Expr.normalize(expression) do
       nil ->
@@ -84,25 +74,12 @@ defmodule Backpex.Adapters.Ecto.Where do
   value: a field, `concat`, a condition or a native expression. `aggregates` are the joined aggregates of
   `join_aggregates/3`.
   """
-  def value(query, expression, aggregates \\ %{}) do
+  def value(query, expression, aggregates) do
     query = Ecto.Queryable.to_query(query)
     binding = {:root, schema(query)}
     {query, aggregates} = join_missing(query, binding, aggregates, [expression])
 
     value(expression, query, binding, aggregates)
-  end
-
-  @doc """
-  Returns the query with the left joins of the relationships of `path` and the name of the binding at its end, e.g.
-  `:backpex_author` for `[:author]`, or `nil` for an empty path.
-  """
-  def binding(query, path) do
-    query = Ecto.Queryable.to_query(query)
-
-    case join_path(query, path, {:root, schema(query)}, :left) do
-      {query, {:root, _schema}} -> {query, nil}
-      {query, {name, _schema}} -> {query, name}
-    end
   end
 
   @doc """

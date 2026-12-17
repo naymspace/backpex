@@ -593,6 +593,13 @@ defmodule Backpex.ResourceTest do
       %{query: FilterOnlyLive |> Query.new() |> Query.filter(expr(likes <= 5))}
     end
 
+    test "cast_expr/2 casts the values with the description of the resource" do
+      expression = expr(likes > "5")
+
+      assert Resource.cast_expr(expression, FilterOnlyLive) == expr(likes > 5)
+      assert Resource.cast_expr(nil, FilterOnlyLive) == nil
+    end
+
     test "leaves the filter to the adapter and sorts, skips and limits the items in memory", %{query: query} do
       query = query |> Query.sort(likes: :desc) |> Query.offset(1) |> Query.limit(1)
 
@@ -676,6 +683,58 @@ defmodule Backpex.ResourceTest do
 
       assert {:ok, [%{id: 2}]} = Resource.read(query)
       assert_received {:read, %Query{filter: nil, sort: []}}
+    end
+
+    test "asks for {:filter, :exists} and the operators in an exists of a filter" do
+      defmodule ExistsAdapter do
+        @moduledoc false
+        use Backpex.Adapter, supports: [{:filter, :exists}, {:filter, :==}]
+
+        def read(query) do
+          send(self(), {:read, query})
+          {:ok, [%{id: 1, tags: [%{name: "fp"}]}]}
+        end
+      end
+
+      defmodule ExistsLive do
+        @moduledoc false
+        def config(:adapter), do: ExistsAdapter
+      end
+
+      # Built without `Backpex.Query.filter/2`, as this adapter describes no relationships to cast with.
+      supported = expr(exists(tags, name == "fp"))
+      assert {:ok, [%{id: 1}]} = Resource.read(%{Query.new(ExistsLive) | filter: supported})
+      assert_received {:read, %Query{filter: ^supported, load: []}}
+
+      assert {:ok, [%{id: 1}]} =
+               Resource.read(%{Query.new(ExistsLive) | filter: expr(exists(tags, starts_with(name, "f")))})
+
+      assert_received {:read, %Query{filter: nil, load: [:tags]}}
+    end
+
+    test "loads the relationships a native expression uses, but can't apply it in memory" do
+      defmodule NativeAdapter do
+        @moduledoc false
+        use Backpex.Adapter, supports: []
+
+        def read(query) do
+          send(self(), {:read, query})
+          {:ok, [%{id: 1, author: %{name: "Ann"}}]}
+        end
+      end
+
+      defmodule NativeLive do
+        @moduledoc false
+        def config(:adapter), do: NativeAdapter
+      end
+
+      native = Backpex.Expr.native(NativeAdapter, :anything, uses: [:author])
+
+      assert_raise ArgumentError, ~r/can't apply the native expression/, fn ->
+        Resource.read(%{Query.new(NativeLive) | filter: native})
+      end
+
+      assert_received {:read, %Query{filter: nil, load: [:author]}}
     end
 
     test "asks for {:filter, :aggregate} and the operators in an aggregate of a filter" do
@@ -844,12 +903,46 @@ defmodule Backpex.ResourceTest do
     end
   end
 
+  describe "an adapter that can't read its items" do
+    defmodule UnreachableAdapter do
+      @moduledoc false
+      use Backpex.Adapter, supports: []
+
+      def read(_query), do: {:error, :timeout}
+      defdelegate describe(path, live_resource), to: Backpex.ResourceTest.FilterOnlyAdapter
+    end
+
+    defmodule UnreachableLive do
+      @moduledoc false
+      def config(:adapter), do: UnreachableAdapter
+      def config(:primary_key), do: :id
+    end
+
+    test "returns its error, also when Backpex counts, aggregates or filters in memory" do
+      query = UnreachableLive |> Query.new() |> Query.filter(expr(likes > 1))
+
+      assert Resource.read(query) == {:error, :timeout}
+      assert Resource.count(query) == {:error, :timeout}
+      assert query |> Query.aggregate(:likes, {:sum, :likes}) |> Resource.aggregate() == {:error, :timeout}
+      assert Resource.get(1, [], %{}, UnreachableLive) == {:error, :timeout}
+      assert_raise Backpex.NoResultsError, fn -> Resource.get!(1, [], %{}, UnreachableLive) end
+    end
+  end
+
   describe "read/1 and count/1" do
     test "don't call the adapter for an invalid query" do
       query = KeyLive |> Query.new() |> Query.put_error(:invalid)
 
       assert Resource.read(query) == {:ok, []}
       assert Resource.count(query) == {:ok, 0}
+
+      query =
+        query
+        |> Query.aggregate(:total, :count)
+        |> Query.aggregate(:with_likes, {:count, :likes})
+        |> Query.aggregate(:likes, {:sum, :likes})
+
+      assert Resource.aggregate(query) == {:ok, %{total: 0, with_likes: 0, likes: nil}}
       refute_received {:read, _limit}
     end
   end

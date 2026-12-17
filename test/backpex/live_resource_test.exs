@@ -78,6 +78,20 @@ defmodule Backpex.LiveResourceTest do
     def config(:context_assigns), do: :all
   end
 
+  describe "field_ref/1" do
+    test "returns the value a field shows" do
+      belongs_to = %{module: Backpex.Fields.BelongsTo, display_field: :name}
+
+      assert LiveResource.field_ref({:title, %{module: Backpex.Fields.Text}}) == Expr.ref(:title)
+      assert LiveResource.field_ref({:author, belongs_to}) == Expr.ref([:author], :name)
+    end
+
+    test "takes the :display_field of a field module that implements no display_field/1" do
+      assert LiveResource.field_ref({:title, %{module: PlainField}}) == Expr.ref(:title)
+      assert LiveResource.field_ref({:title, %{module: PlainField, display_field: :name}}) == Expr.ref(:name)
+    end
+  end
+
   describe "fields/3" do
     test "accepts the field options of the adapter" do
       assert [title: %{select: %Ecto.Query.DynamicExpr{}}] = LiveResource.fields(SelectFieldLive, :index, %{})

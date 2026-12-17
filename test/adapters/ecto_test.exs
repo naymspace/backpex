@@ -272,6 +272,12 @@ defmodule Backpex.Adapters.EctoTest do
       assert Macro.to_string(column) == "&1.name()"
     end
 
+    test "casts a field of unknown type to text" do
+      query = UserLive |> Query.new() |> Query.search("Ann", [:likes_count]) |> ecto_query()
+
+      assert [%{expr: {:ilike, _meta, [{:fragment, _fragment_meta, _args}, _search]}}] = query.wheres
+    end
+
     test "escapes LIKE wildcards and backslashes of the search for fields and computed values" do
       fields = [name: %{module: Backpex.Fields.Text}, upper_name: %{module: Backpex.Fields.Text}]
       query = search_query("50%_a\\", fields, ComputedUserLive)
@@ -728,6 +734,12 @@ defmodule Backpex.Adapters.EctoTest do
     end
   end
 
+  describe "default_changeset/3" do
+    test "casts no attrs, so a LiveResource lists the fields it accepts in changesets of its own" do
+      assert EctoAdapter.default_changeset(%TestPost{}, %{"title" => "New"}, []).changes == %{}
+    end
+  end
+
   describe "new_item/2" do
     test "returns a new struct of the schema" do
       assert EctoAdapter.new_item(%{}, PostLive) == %TestPost{}
@@ -746,6 +758,17 @@ defmodule Backpex.Adapters.EctoTest do
 
       assert_received {:repo, :all, query}
       assert %{from: %{source: {"users", TestUser}, as: :testuser}, wheres: [%{params: [{18, _type}]}]} = query
+    end
+
+    test "raises for a field that is no association, with a hint for a name that ends with _id" do
+      options = %{module: Backpex.Fields.BelongsTo, display_field: :name}
+
+      assert_raise RuntimeError, ~r/The field "user_id".* is not an association .* maybe "user"\?/s, fn ->
+        Resource.list_options({:user_id, options}, [], %{}, PostLive)
+      end
+
+      error = assert_raise RuntimeError, fn -> Resource.list_options({:title, options}, [], %{}, PostLive) end
+      refute error.message =~ "ending with _id"
     end
 
     test "lists the items with the given ids and ignores invalid ids" do
@@ -972,6 +995,14 @@ defmodule Backpex.Adapters.EctoTest do
       Resource.metrics([value: %{module: Value, aggregate: :count}], query, %{live_action: :index})
 
       assert_received {:repo, :one, %{order_bys: []}}
+    end
+
+    test "raises for an aggregate the adapter doesn't know" do
+      query = %{Query.new(PostLive) | aggregates: [%{name: :median, aggregate: {:median, expr(id)}, where: nil}]}
+
+      assert_raise ArgumentError, ~r/expected an aggregate such as :count or {:sum, :field}, got: {:median/, fn ->
+        EctoAdapter.aggregate(query)
+      end
     end
 
     test "raises for a metric without an aggregate" do
@@ -1314,6 +1345,18 @@ defmodule Backpex.Adapters.EctoTest do
   describe "delete_all/2" do
     test "returns a foreign key violation instead of raising it" do
       Process.put({FakeRepo, :delete_all}, fn _query -> raise Postgrex.Error, postgres: %{code: "23503"} end)
+
+      assert EctoAdapter.delete_all([%TestPost{id: 1}], PostLive) == {:error, :foreign_key_violation}
+    end
+
+    test "returns a foreign key constraint Ecto turned into an error of its own" do
+      Process.put({FakeRepo, :delete_all}, fn _query ->
+        raise Ecto.ConstraintError,
+          type: :foreign_key,
+          constraint: "comments_post_id_fkey",
+          changeset: Ecto.Changeset.change(%TestPost{}),
+          action: :delete
+      end)
 
       assert EctoAdapter.delete_all([%TestPost{id: 1}], PostLive) == {:error, :foreign_key_violation}
     end

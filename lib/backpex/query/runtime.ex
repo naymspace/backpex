@@ -324,7 +324,6 @@ defmodule Backpex.Query.Runtime do
   defp type(value) when is_number(value), do: :number
   defp type(value) when is_list(value), do: :list
   defp type(value) when is_map(value), do: :map
-  defp type(value) when is_tuple(value), do: :tuple
   defp type(_value), do: :other
 
   defp term_order(left, right) do

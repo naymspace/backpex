@@ -5,6 +5,7 @@ defmodule Backpex.ExprTest do
 
   alias Backpex.Adapter.Description
   alias Backpex.Expr
+  alias Backpex.Expr.Aggregate
   alias Backpex.Expr.Call
   alias Backpex.Expr.Exists
   alias Backpex.Expr.Ref
@@ -61,6 +62,13 @@ defmodule Backpex.ExprTest do
              }
     end
 
+    test "builds concat with and without a separator" do
+      names = [%Ref{name: :first_name}, %Ref{name: :last_name}]
+
+      assert expr(concat([first_name, last_name])) == %Call{name: :concat, args: names, opts: [separator: ""]}
+      assert expr(concat([first_name, last_name], " ")) == %Call{name: :concat, args: names, opts: [separator: " "]}
+    end
+
     test "builds arithmetic, datetime_diff and to_string, with values on both sides of comparisons" do
       assert expr(likes + 1 > -2) ==
                %Call{name: :>, args: [%Call{name: :+, args: [%Ref{name: :likes}, 1]}, -2]}
@@ -80,11 +88,51 @@ defmodule Backpex.ExprTest do
             {"expr(datetime_diff(a, b, :week) > 2)", ~r/expected the unit of datetime_diff\/3 to be one of/},
             {"expr(lower(title) == \"a\")", ~r/unsupported expression: lower\(title\)/},
             {"expr(exists(^path, a == 1))", ~r/expected a relationship such as tags/},
+            {"expr(concat(title) == \"a\")", ~r/expected a list of fields and strings in concat, got: title/},
+            {"expr(lower(title).name == 1)", ~r/expected a field such as author\.name, got: lower\(title\)\.name/},
+            {"expr(ref(1) == 1)", ~r/expected \^name or an atom in ref, got: 1/},
+            {"expr(ref([\"author\"], :name) == 1)", ~r/expected atoms, got: \["author"\]/},
+            {"expr({title, 1})", ~r/unsupported expression: \{title, 1\}/},
             {"expr(contains(title, \"a\", ^opts))", ~r/expected the options of contains\/3 to be a keyword list/}
           ] do
         assert_raise CompileError, message, fn ->
           Code.eval_string("import Backpex.Expr; " <> code)
         end
+      end
+    end
+  end
+
+  describe "aggregate/3" do
+    test "takes names and refs to sort by" do
+      sort = [likes: :desc] ++ [{Expr.ref([:author], :name), :asc}]
+
+      assert Expr.aggregate(:first, :posts, value: expr(title), sort: sort) == %Aggregate{
+               kind: :first,
+               path: [:posts],
+               value: %Ref{name: :title},
+               sort: [{%Ref{name: :likes}, :desc}, {%Ref{path: [:author], name: :name}, :asc}]
+             }
+    end
+
+    test "requires a value for every kind except count" do
+      assert_raise ArgumentError, ~r/expected a :value for the aggregate :sum of :posts/, fn ->
+        Expr.aggregate(:sum, :posts)
+      end
+    end
+  end
+
+  describe "prefix/2" do
+    test "puts the path in front of refs, exists and aggregates and keeps values" do
+      expression = expr(likes > 1 and exists(tags, name == "fp"))
+
+      assert Expr.prefix(expression, []) == expression
+      assert Expr.prefix(expression, [:post]) == expr(post.likes > 1 and exists(post.tags, name == "fp"))
+      assert :count |> Expr.aggregate(:tags) |> Expr.prefix([:post]) == Expr.aggregate(:count, [:post, :tags])
+    end
+
+    test "raises for a native expression, which names its bindings itself" do
+      assert_raise ArgumentError, ~r/can't use the native expression .* for the items of \[:author\]/, fn ->
+        Backpex.Adapters.Ecto |> Expr.native(:fragment) |> Expr.prefix([:author])
       end
     end
   end

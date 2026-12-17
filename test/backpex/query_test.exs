@@ -34,6 +34,43 @@ defmodule Backpex.QueryTest do
     def adapter_config(:schema), do: Backpex.QueryTest.Article
   end
 
+  defmodule Review do
+    use Ecto.Schema
+
+    @primary_key false
+    schema "reviews" do
+      field :article_id, :binary_id, primary_key: true
+      field :author_id, :integer, primary_key: true
+    end
+  end
+
+  # Casts a blank string to `nil`.
+  defmodule Code do
+    use Ecto.Type
+
+    def type, do: :string
+    def cast(""), do: {:ok, nil}
+    def cast(code), do: {:ok, String.upcase(code)}
+    def load(code), do: {:ok, code}
+    def dump(code), do: {:ok, code}
+  end
+
+  defmodule ReviewedArticle do
+    use Ecto.Schema
+
+    schema "articles" do
+      field :code, Backpex.QueryTest.Code
+      has_many :reviews, Backpex.QueryTest.Review, foreign_key: :article_id
+    end
+  end
+
+  defmodule ReviewedArticleLive do
+    @moduledoc false
+    def config(:adapter), do: Backpex.Adapters.Ecto
+    def config(:primary_key), do: :id
+    def adapter_config(:schema), do: Backpex.QueryTest.ReviewedArticle
+  end
+
   describe "filter/2" do
     test "casts the values and adds the expressions with and" do
       query =
@@ -78,6 +115,50 @@ defmodule Backpex.QueryTest do
       refute query.valid?
       assert query.errors == [{:invalid_primary_value, "not a uuid"}]
       assert query.filter == nil
+    end
+  end
+
+  describe "primary_in/2 and key_in/3" do
+    test "ignore values that are nil or become nil when they are cast" do
+      query = ArticleLive |> Query.new() |> Query.key_in(:likes, ["1", nil, "", 2, "x"])
+
+      assert query.filter == expr(likes in [1, 2])
+
+      query = ReviewedArticleLive |> Query.new() |> Query.key_in(:code, ["a1", ""])
+      assert query.filter == expr(code in ["A1"])
+    end
+
+    test "raise for related items without a single primary key" do
+      assert_raise ArgumentError, ~r/expected one primary key in/, fn ->
+        ReviewedArticleLive |> Query.new() |> Query.from([:reviews]) |> Query.primary_in([1])
+      end
+    end
+  end
+
+  describe "computed_expr/2" do
+    test "finds the computed values of nested related items" do
+      author = Query.related(computed: [label: expr(concat([name, "!"]))])
+      label = expr(concat([comments.author.name, "!"]))
+
+      for load <- [[comments: [author: author]], [comments: Query.related(load: [author: author])]] do
+        query = ArticleLive |> Query.new() |> Query.load(load)
+
+        assert Query.computed_expr(query, Query.to_ref(:"comments.author.label")) == label
+        assert Query.computed_expr(query, Query.to_ref(:"comments.author.name")) == nil
+      end
+
+      query = ArticleLive |> Query.new() |> Query.load([:comments])
+      assert Query.computed_expr(query, Query.to_ref(:"comments.author.label")) == nil
+    end
+  end
+
+  describe "related/1" do
+    test "returns a query of all related items without options" do
+      assert Query.related() == %Query{}
+    end
+
+    test "takes computed values after it was built, without checking their fields" do
+      assert Query.compute(Query.related(), :label, expr(unknown)).computed == %{label: Expr.ref(:unknown)}
     end
   end
 
@@ -241,6 +322,20 @@ defmodule Backpex.QueryTest do
       assert ArticleLive |> Query.new() |> Query.sort(id: :desc) |> Query.offset(1) |> Query.limit(1) |> ids() == [2]
     end
 
+    test "keeps the order of items that no sort tells apart" do
+      items = [%{id: 2, likes: 1}, %{id: 1, likes: 1}, %{id: 3, likes: 0}]
+      query = ArticleLive |> Query.new() |> Query.sort(likes: :asc)
+
+      assert query |> Query.apply_to(items) |> Enum.map(& &1.id) == [3, 2, 1]
+    end
+
+    test "searches a struct without a text form in its inspected form" do
+      items = [%{id: 1, tags: MapSet.new(["fp"])}, %{id: 2, tags: MapSet.new(["oop"])}]
+      query = ArticleLive |> Query.new() |> Query.search("fp", [:tags])
+
+      assert query |> Query.apply_to(items) |> Enum.map(& &1.id) == [1]
+    end
+
     test "computes values before it filters, searches and sorts by them" do
       query =
         ArticleLive
@@ -290,6 +385,34 @@ defmodule Backpex.QueryTest do
                %{double: nil, half: nil, sum: nil, ratio: nil, minutes: 150, text: nil},
                %{double: 10, half: 2, sum: 14, text: "5"}
              ] = Query.apply_to(query, @items)
+    end
+
+    test "computes with decimals" do
+      computed = %{
+        sum: expr(price + 1),
+        difference: expr(10 - price),
+        product: expr(price * ^Decimal.new("2")),
+        quotient: expr(price / 2)
+      }
+
+      query = ArticleLive |> Query.new() |> Map.put(:computed, computed)
+      [item] = Query.apply_to(query, [%{id: 1, price: Decimal.new("2.5")}])
+
+      for {name, expected} <- [sum: "3.5", difference: "7.5", product: "5", quotient: "1.25"] do
+        assert Decimal.equal?(item[name], expected)
+      end
+    end
+
+    test "computes nil with a nil on either side" do
+      computed = %{
+        left: expr(likes + 1),
+        right: expr(1 + likes),
+        minutes: expr(datetime_diff(published_at, ^~U[2026-01-01 08:00:00Z], :minute))
+      }
+
+      query = ArticleLive |> Query.new() |> Map.put(:computed, computed)
+
+      assert [%{left: nil, right: nil, minutes: nil}] = Query.apply_to(query, [%{id: 1, likes: nil, published_at: nil}])
     end
 
     test "compares the values of expressions" do
@@ -406,6 +529,19 @@ defmodule Backpex.QueryTest do
       assert filtered(expr(on > ^~D[2026-01-31]), items) == [2]
     end
 
+    test "compares lists, maps, tuples and structs without compare/2 of one type by the term order" do
+      for {value, other} <- [{[1], [2]}, {%{a: 1}, %{a: 2}}, {{1}, {2}}, {MapSet.new([1]), MapSet.new([2])}] do
+        assert filtered(expr(value == ^value), [%{id: 1, value: value}, %{id: 2, value: other}]) == [1]
+        assert filtered(expr(value > ^value), [%{id: 1, value: value}, %{id: 2, value: other}]) == [2]
+      end
+    end
+
+    test "raises for an unsupported expression" do
+      expression = %Expr.Call{name: :lower, args: [Expr.ref(:title)]}
+
+      assert_raise ArgumentError, ~r/unsupported expression: .*:lower/, expression |> filter() |> applying(@items)
+    end
+
     test "raises for a native expression" do
       query = %{Query.new(ArticleLive) | filter: Expr.native(Backpex.Adapters.Ecto, :fragment)}
 
@@ -451,13 +587,27 @@ defmodule Backpex.QueryTest do
                %{double: 16, with_likes: 2, min: 2}
     end
 
+    test "raises for a native aggregate" do
+      query =
+        ArticleLive |> Query.new() |> Query.aggregate(:native, Expr.native(Backpex.Adapters.Ecto, :fragment))
+
+      assert_raise ArgumentError, ~r/can't compute the aggregate .* of items in memory/, fn ->
+        Query.aggregate_items(query, [])
+      end
+    end
+
     test "adds decimals with Decimal" do
       query =
-        ArticleLive |> Query.new() |> Query.aggregate(:sum, {:sum, :price}) |> Query.aggregate(:max, {:max, :price})
+        ArticleLive
+        |> Query.new()
+        |> Query.aggregate(:sum, {:sum, :price})
+        |> Query.aggregate(:max, {:max, :price})
+        |> Query.aggregate(:avg, {:avg, :price})
 
       items = [%{price: Decimal.new("1.50")}, %{price: Decimal.new("2.25")}]
 
-      assert %{sum: sum, max: max} = Query.aggregate_items(query, items)
+      assert %{sum: sum, max: max, avg: avg} = Query.aggregate_items(query, items)
+      assert Decimal.equal?(avg, "1.875")
       assert Decimal.equal?(sum, "3.75")
       assert Decimal.equal?(max, "2.25")
     end

@@ -283,7 +283,9 @@ defmodule Backpex.Resource do
   """
   @spec aggregate(Query.t()) :: {:ok, %{atom() => term()}} | {:error, term()}
   def aggregate(%Query{aggregates: []}), do: {:ok, %{}}
-  def aggregate(%Query{valid?: false, aggregates: aggregates}), do: {:ok, Map.new(aggregates, &{&1.name, nil})}
+
+  def aggregate(%Query{valid?: false, aggregates: aggregates}),
+    do: {:ok, Map.new(aggregates, &{&1.name, empty_aggregate(&1.aggregate)})}
 
   def aggregate(%Query{resource: live_resource} = query) do
     adapter = live_resource.config(:adapter)
@@ -299,6 +301,11 @@ defmodule Backpex.Resource do
       end
     end
   end
+
+  # The value of an aggregate of no items, as in SQL.
+  defp empty_aggregate(:count), do: 0
+  defp empty_aggregate({:count, _value}), do: 0
+  defp empty_aggregate(_aggregate), do: nil
 
   # The paths of the relationships an aggregate of a query reads: the ones of its `:where` and of the expression it
   # aggregates, e.g. `{:sum, expr(author.rating)}` or the number of the related items of an item.

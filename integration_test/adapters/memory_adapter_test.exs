@@ -110,6 +110,21 @@ defmodule Backpex.Integration.Adapters.MemoryAdapterTest do
       def adapter_config(:store), do: MemoryNotes
     end
 
+    defmodule Document do
+      use Ecto.Schema
+
+      @primary_key {:id, :binary_id, autogenerate: false}
+      embedded_schema do
+        field :name, :string
+      end
+    end
+
+    defmodule DocumentLive do
+      def config(:primary_key), do: :id
+      def adapter_config(:schema), do: Document
+      def adapter_config(:store), do: MemoryNotes
+    end
+
     defp change_note(note, attrs), do: Ecto.Changeset.cast(note, attrs, [:id, :title, :likes])
 
     test "insert/2 refuses a primary key another item has" do
@@ -124,6 +139,14 @@ defmodule Backpex.Integration.Adapters.MemoryAdapterTest do
     test "insert/2 generates the next integer and keeps a given primary key" do
       assert {:ok, %MemoryNote{id: 5}} = %MemoryNote{} |> change_note(%{title: "Next"}) |> Memory.insert(MemoryNoteLive)
       assert {:ok, %MemoryNote{id: 9}} = %MemoryNote{} |> change_note(%{id: 9}) |> Memory.insert(MemoryNoteLive)
+    end
+
+    test "insert/2 generates a UUID" do
+      assert {:ok, %Document{id: id}} =
+               %Document{} |> Ecto.Changeset.cast(%{name: "Plan"}, [:name]) |> Memory.insert(DocumentLive)
+
+      assert {:ok, ^id} = Ecto.UUID.cast(id)
+      assert %Document{name: "Plan"} = @store |> Memory.items() |> List.last()
     end
 
     test "insert/2 raises for a missing primary key of a type it can't generate and keeps the store" do
@@ -172,6 +195,22 @@ defmodule Backpex.Integration.Adapters.MemoryAdapterTest do
 
     assert_error_sent 403, fn -> get(conn, ~p"/admin/read-only-notes/new") end
     assert_error_sent 403, fn -> get(conn, ~p"/admin/read-only-notes/1/edit") end
+  end
+
+  describe "relationships" do
+    test "are not supported" do
+      query = MemoryNoteLive |> Backpex.Query.new() |> Backpex.Query.from([:author])
+
+      assert Memory.describe([:author], MemoryNoteLive) == nil
+
+      assert_raise ArgumentError, ~r/doesn't support relationships, got the path \[:author\]/, fn ->
+        Memory.read(query)
+      end
+
+      assert_raise ArgumentError, ~r/doesn't support relationships, got :author/, fn ->
+        %MemoryNote{} |> Ecto.Changeset.change() |> Memory.put_assoc(:author, nil, MemoryNoteLive)
+      end
+    end
   end
 
   test "update_all/3 changes the stored items, not the given ones" do
