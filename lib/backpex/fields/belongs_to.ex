@@ -127,6 +127,7 @@ defmodule Backpex.Fields.BelongsTo do
   alias Backpex.Authorization
   alias Backpex.Fields.OptionsQuery
   alias Backpex.HTML.Combobox
+  alias Backpex.HTML.Combobox.Core
   alias Backpex.Router
 
   require Backpex
@@ -419,7 +420,7 @@ defmodule Backpex.Fields.BelongsTo do
   defp option?({_name, field_options} = field, association, value, assigns) do
     %{queryable: queryable, related_key: related_key} = association
 
-    case cast_value(queryable, related_key, value) do
+    case OptionsQuery.cast_id(queryable, related_key, value) do
       {:ok, id} ->
         assigns
         |> Map.merge(%{
@@ -436,8 +437,6 @@ defmodule Backpex.Fields.BelongsTo do
         false
     end
   end
-
-  defp cast_value(queryable, key, value), do: queryable.__schema__(:type, key) |> Ecto.Type.cast(value)
 
   @doc false
   def validate_config!(field, live_resource) do
@@ -656,12 +655,16 @@ defmodule Backpex.Fields.BelongsTo do
   end
 
   defp find_option(_options, value) when value in [nil, ""], do: nil
-  defp find_option(options, value), do: Enum.find(options, fn {_label, key} -> to_string(key) == to_string(value) end)
+
+  defp find_option(options, value) do
+    if Core.option_value?(value),
+      do: Enum.find(options, fn {_label, key} -> to_string(key) == to_string(value) end)
+  end
 
   defp fetch_option(_query, value, _opts) when value in [nil, ""], do: nil
 
   defp fetch_option(query, value, opts) do
-    case cast_value(opts[:queryable], opts[:value], value) do
+    case OptionsQuery.cast_id(opts[:queryable], opts[:value], value) do
       {:ok, id} -> query |> OptionsQuery.list([ids: [id], limit: 1], opts) |> List.first()
       _error -> nil
     end

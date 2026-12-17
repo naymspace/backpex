@@ -322,11 +322,11 @@ defmodule Backpex.Fields.HasMany do
   defp get_assocs_by_ids(assoc_ids, schema, repo, {_name, field_options} = field, assigns) do
     case assoc_ids do
       ids when is_list(ids) and ids != [] ->
-        filtered_ids = Enum.reject(ids, &(&1 == ""))
         primary_key = primary_key(field, schema)
+        ids = OptionsQuery.cast_ids(schema, primary_key, ids)
 
         schema
-        |> where([x], field(x, ^primary_key) in ^filtered_ids)
+        |> where([x], field(x, ^primary_key) in ^ids)
         |> maybe_options_query(field_options, assigns)
         |> repo.all()
 
@@ -460,7 +460,10 @@ defmodule Backpex.Fields.HasMany do
   defp fetch_from_db(ids_to_fetch, socket) do
     %{assigns: assigns} = socket
 
-    OptionsQuery.list(assigns.options_base_query, [ids: ids_to_fetch], options_opts(assigns))
+    opts = options_opts(assigns)
+    ids = OptionsQuery.cast_ids(opts[:queryable], opts[:value], ids_to_fetch)
+
+    OptionsQuery.list(assigns.options_base_query, [ids: ids], opts)
   end
 
   defp queryable(%{live_resource: live_resource, field: field}) do

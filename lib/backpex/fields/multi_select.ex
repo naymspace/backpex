@@ -60,6 +60,7 @@ defmodule Backpex.Fields.MultiSelect do
   use Backpex.Field, config_schema: @config_schema
 
   alias Backpex.HTML.Combobox
+  alias Backpex.HTML.Combobox.Core
 
   require Backpex
 
@@ -127,7 +128,7 @@ defmodule Backpex.Fields.MultiSelect do
         Map.get(item, name) || []
       end
 
-    selected_ids = Enum.map(selected_ids, &to_string/1)
+    selected_ids = selected_ids |> Enum.filter(&Core.option_value?/1) |> Enum.map(&to_string/1)
 
     selected = Enum.filter(options, fn {_label, value} -> value in selected_ids end)
 
