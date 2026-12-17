@@ -189,7 +189,12 @@ defmodule Backpex.Fields.HasManyThrough do
         socket
 
       _assigns ->
-        missing_ids = Enum.reject(ids, &Map.has_key?(loaded, &1))
+        # An entry holds an id of the params even if it is refused, so it may be none.
+        missing_ids =
+          association.child.queryable
+          |> OptionsQuery.cast_ids(related_key, ids)
+          |> Enum.reject(&Map.has_key?(loaded, &1))
+
         fetched = if missing_ids == [], do: [], else: OptionsQuery.all(query, [ids: missing_ids], options_opts(assigns))
         linked_records = Enum.map(ids, &Map.get(loaded, &1)) |> Enum.reject(&is_nil/1) |> Enum.concat(fetched)
 
@@ -614,7 +619,7 @@ defmodule Backpex.Fields.HasManyThrough do
         :error -> assigns |> Map.get(:assocs, []) |> Keyword.get(pivot.field, []) |> stored_ids(child.owner_key)
       end
 
-    with {:ok, ids} <- cast_ids(submitted_ids, child.queryable.__schema__(:type, child.related_key)),
+    with {:ok, ids} <- cast_ids(submitted_ids, child),
          true <- options?(Enum.uniq(ids) -- linked_ids, child, repo, field_options, assigns) do
       changeset
     else
@@ -649,9 +654,9 @@ defmodule Backpex.Fields.HasManyThrough do
     |> Enum.reject(&(&1 in [nil, ""]))
   end
 
-  defp cast_ids(ids, type) do
+  defp cast_ids(ids, %{queryable: queryable, related_key: related_key}) do
     Enum.reduce_while(ids, {:ok, []}, fn id, {:ok, acc} ->
-      case Ecto.Type.cast(type, id) do
+      case OptionsQuery.cast_id(queryable, related_key, id) do
         {:ok, id} -> {:cont, {:ok, [id | acc]}}
         :error -> {:halt, :error}
       end

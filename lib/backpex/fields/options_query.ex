@@ -279,6 +279,32 @@ defmodule Backpex.Fields.OptionsQuery do
   def put_submitted_form(assigns, _changeset, _attrs), do: assigns
 
   @doc """
+  Casts a submitted id to the type of the `key` of the options. A client can submit anything as an id, and the database
+  raises for a value that is none, so a `:binary_id` has to be a UUID, as which the SQL adapters of Ecto store it.
+  """
+  def cast_id({_source, schema}, key, value), do: cast_id(schema, key, value)
+
+  def cast_id(schema, key, value) do
+    case schema.__schema__(:type, key) do
+      :binary_id -> Ecto.UUID.cast(value)
+      type -> Ecto.Type.cast(type, value)
+    end
+  end
+
+  @doc """
+  Casts submitted ids with `cast_id/3` and leaves out the ones that are no id.
+  """
+  def cast_ids(queryable, key, values) do
+    Enum.flat_map(values, fn value ->
+      case cast_id(queryable, key, value) do
+        {:ok, nil} -> []
+        {:ok, id} -> [id]
+        _no_id -> []
+      end
+    end)
+  end
+
+  @doc """
   Limits the options query to the options whose `key` is one of the given ids.
 
   The database applies a `where` before `limit` and `offset`, so a query with one of them keeps them in a subquery.

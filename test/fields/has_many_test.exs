@@ -91,8 +91,7 @@ defmodule Backpex.Fields.HasManyTest do
         |> Ecto.Changeset.change()
         |> HasMany.before_changeset(%{"archived_tags" => ["", "1"]}, [], TagsRepo, field, %{})
 
-      assert_received {:all,
-                       %Ecto.Query{from: %{source: {"archived_tags", Tag}}, wheres: [%{params: [{["1"], _type}]}]}}
+      assert_received {:all, %Ecto.Query{from: %{source: {"archived_tags", Tag}}, wheres: [%{params: [{[1], _type}]}]}}
 
       assert [%Ecto.Changeset{data: %Tag{id: 1}}] = changeset.changes.archived_tags
     end
