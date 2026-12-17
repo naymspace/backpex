@@ -150,16 +150,6 @@ defmodule Backpex.Integration.Index.FiltersTest do
       |> refute_has("td", text: "New Post")
     end
 
-    test "filters by a range beyond the range of an integer", %{conn: conn} do
-      params = fn likes -> %{"filters" => %{"published" => ["published"], "likes" => likes}} end
-
-      conn
-      |> visit(~p"/admin/posts?#{params.(%{"start" => "3000000000", "end" => ""})}")
-      |> refute_has("td", text: "Popular Post")
-      |> visit(~p"/admin/posts?#{params.(%{"start" => "", "end" => "100000000000000000000"})}")
-      |> assert_has("td", text: "Popular Post")
-    end
-
     test "filters by a start value only", %{conn: conn} do
       conn
       |> visit(~p"/admin/posts")
@@ -196,6 +186,26 @@ defmodule Backpex.Integration.Index.FiltersTest do
       |> assert_has("table tbody tr", count: 1)
       |> assert_has("td", text: "Some Product")
       |> assert_has("button[aria-label='Clear QTY filter']")
+    end
+
+    test "filters by a value beyond the range of an integer column", %{conn: conn} do
+      products = ["Few Product", "Some Product", "Many Product"]
+
+      # Beyond the range of an integer and of a bigint.
+      for beyond <- ["3000000000", "100000000000000000000"],
+          {range, expected} <- [
+            {%{"start" => beyond, "end" => ""}, []},
+            {%{"start" => "", "end" => beyond}, products},
+            {%{"start" => "10", "end" => beyond}, ["Some Product", "Many Product"]},
+            {%{"start" => "-" <> beyond, "end" => ""}, products},
+            {%{"start" => "-" <> beyond, "end" => "100"}, ["Few Product", "Some Product"]},
+            {%{"start" => "", "end" => "-" <> beyond}, []}
+          ] do
+        session = visit(conn, ~p"/admin/products?#{%{"filters" => %{"quantity" => range}}}")
+
+        for product <- expected, do: assert_has(session, "td", text: product)
+        for product <- products -- expected, do: refute_has(session, "td", text: product)
+      end
     end
 
     test "filters by the values entered in the form", %{conn: conn} do
