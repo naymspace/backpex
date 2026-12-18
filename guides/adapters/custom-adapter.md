@@ -118,12 +118,14 @@ The write callbacks only return errors, as Backpex never calls them: `Backpex.Au
 
 To run parts of the query in the data source, e.g. a filter in the query string of an HTTP API, list them in the
 `:supports` option of `use Backpex.Adapter` or implement `c:Backpex.Adapter.supports?/2`. Backpex then leaves them to
-the adapter: `:filter` (with `{:filter, operator}` for single operators such as `:contains`, `:exists` or `:aggregate`,
-an aggregate of related items in a filter), `:search`,
-`:sort`, `:offset`, `:limit`, `:count` and `:aggregate`. `:insert`, `:update` and `:delete` enable the writes.
-`supports: :all` stands for all of them. A part the adapter
-doesn't support, and every part that depends on it, is applied in memory. For example, an adapter that sorts but can't
-filter gets a query without the filter and the sort, as the items have to be filtered before they are sorted.
+the adapter: `:computed` (the values of `c:Backpex.LiveResource.computed/1` and of the `load/1` of related queries),
+`:filter` (with `{:filter, operator}` for single operators such as `:contains`, `:exists` or `:aggregate`, an aggregate
+of related items in a filter), `:search`, `:sort`, `:offset`, `:limit`, `:count` and `:aggregate`. `:insert`,
+`:update` and `:delete` enable the writes. `supports: :all` stands for all of them. A part the adapter doesn't support,
+and every part that depends on it, is applied in memory. For example, an adapter that sorts but can't filter gets a
+query without the filter and the sort, as the items have to be filtered before they are sorted. The computed values
+come first, so an adapter without `:computed` gets no other part of a query that has computed values, and Backpex
+can't compute native expressions (`Backpex.Expr.native/3`) in memory.
 
 ```elixir
 # Runs filters that only compare with == and in, and sorts. Backpex searches and paginates.

@@ -4,6 +4,7 @@ defmodule Backpex.ResourceTest do
   import Backpex.Expr, only: [expr: 1]
 
   alias Backpex.Expr.Call
+  alias Backpex.Expr.Ref
   alias Backpex.Metrics.Value
   alias Backpex.Query
   alias Backpex.Resource
@@ -710,6 +711,35 @@ defmodule Backpex.ResourceTest do
                Resource.read(%{Query.new(ExistsLive) | filter: expr(exists(tags, starts_with(name, "f")))})
 
       assert_received {:read, %Query{filter: nil, load: [:tags]}}
+    end
+
+    test "searches with conditions among the targets in memory, or with an adapter that supports their operators" do
+      defmodule SearchAdapter do
+        @moduledoc false
+        use Backpex.Adapter, supports: [:search, {:filter, :==}]
+
+        def read(query) do
+          send(self(), {:read, query})
+          {:ok, [%{id: 1, title: "x", author: %{name: "Ann"}}, %{id: 2, title: "y", author: %{name: "Bob"}}]}
+        end
+      end
+
+      defmodule SearchLive do
+        @moduledoc false
+        def config(:adapter), do: SearchAdapter
+      end
+
+      # Built without `Backpex.Query.search/3`, as this adapter describes no relationships to cast with.
+      search = fn condition -> %{Query.new(SearchLive) | search: %{term: "A", targets: [expr(title), condition]}} end
+
+      # The adapter doesn't support `starts_with`, so Backpex searches in memory and loads what the condition reads.
+      starts_with = expr(starts_with(author.name, "A"))
+      assert {:ok, [%{id: 1}]} = starts_with |> search.() |> Resource.read()
+      assert_received {:read, %Query{search: nil, load: [:author]}}
+
+      equal = expr(author.name == "Ann")
+      assert {:ok, [_ann, _bob]} = equal |> search.() |> Resource.read()
+      assert_received {:read, %Query{search: %{targets: [%Ref{name: :title}, ^equal]}, load: []}}
     end
 
     test "loads the relationships a native expression uses, but can't apply it in memory" do

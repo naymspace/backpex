@@ -19,6 +19,11 @@ defmodule Backpex.Expr do
   `"done"` or `:draft`. `ref(^field)` refers to the field whose name is in a variable, e.g. in a filter that works for
   any field.
 
+  A name without `^` that is also a variable doesn't compile unless the expression pins that variable somewhere, as in
+  `expr(user_id == ^user_id)`. Otherwise a forgotten `^` would read a field instead of the value without an error, e.g.
+  `expr(user_id == user.id)` with a variable `user` would compare two fields. Write `^user.id` for the value, or
+  `ref(:user)` for a field whose name is also a variable.
+
   ## Operators and functions
 
     * `==`, `!=`, `<`, `<=`, `>`, `>=` - compare a field to a value or to another field.
@@ -207,7 +212,11 @@ defmodule Backpex.Expr do
         where: %Backpex.Expr.Call{name: :==, args: [%Backpex.Expr.Ref{path: [], name: :name}, "elixir"]}
       }
   """
-  defmacro expr(expression), do: build(expression, __CALLER__)
+  defmacro expr(expression) do
+    refuse_unpinned_variables!(expression, __CALLER__)
+
+    build(expression, __CALLER__)
+  end
 
   defp build({:^, _meta, [value]}, _caller), do: value
 
@@ -345,6 +354,60 @@ defmodule Backpex.Expr do
   defp path({name, _meta, context}, names) when is_atom(name) and is_atom(context), do: {:ok, [name | names]}
   defp path({{:., _meta, [left, name]}, _dot_meta, []}, names) when is_atom(name), do: path(left, [name | names])
   defp path(_expression, _names), do: :error
+
+  # A name without `^` is a field, so a variable of the same name that the expression never pins is a forgotten `^`.
+  # Taken as a field, it would change the condition without an error, e.g. `user_id == user.id` would compare two
+  # fields and match every item. A pinned variable shows the name is meant as a field, e.g. `user_id == ^user_id`.
+  defp refuse_unpinned_variables!(expression, caller) do
+    pinned = expression |> pinned_expressions() |> Enum.flat_map(&variables/1) |> MapSet.new()
+
+    Macro.prewalk(expression, fn
+      {:^, _meta, _value} ->
+        nil
+
+      # The path of `exists/2` can't take a value, so it is a relationship even if a variable has its name.
+      {:exists, meta, [_path, where]} ->
+        {:exists, meta, [nil, where]}
+
+      {name, meta, context} = variable when is_atom(name) and is_atom(context) ->
+        if Macro.Env.has_var?(caller, {name, context}) and not MapSet.member?(pinned, {name, context}) do
+          compile_error!(
+            caller,
+            meta,
+            "#{name} is a variable, but a name without ^ is a field in expr/1. Write ^#{name} for the value of " <>
+              "the variable, or ref(:#{name}) for the field"
+          )
+        end
+
+        variable
+
+      node ->
+        node
+    end)
+
+    :ok
+  end
+
+  defp pinned_expressions(expression) do
+    expression
+    |> Macro.prewalk([], fn
+      {:^, _meta, [value]}, pinned -> {nil, [value | pinned]}
+      node, pinned -> {node, pinned}
+    end)
+    |> elem(1)
+  end
+
+  defp variables(expression) do
+    expression
+    |> Macro.prewalk([], fn
+      {name, _meta, context} = variable, variables when is_atom(name) and is_atom(context) ->
+        {variable, [{name, context} | variables]}
+
+      node, variables ->
+        {node, variables}
+    end)
+    |> elem(1)
+  end
 
   defp supported do
     "Expressions support ==, !=, <, <=, >, >=, in, and, or, not, +, -, *, /, is_nil/1, contains/2, starts_with/2, " <>

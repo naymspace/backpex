@@ -149,7 +149,7 @@ defmodule Backpex.Adapters.Memory do
 
   @impl Backpex.Adapter
   def update(changeset, live_resource) do
-    with {:ok, item} <- Ecto.Changeset.apply_action(changeset, :update) do
+    with {:ok, _item} <- Ecto.Changeset.apply_action(changeset, :update) do
       primary_key = live_resource.config(:primary_key)
       # The stored item has the primary key the item had before the change, which may change it.
       stored_value = Map.fetch!(changeset.data, primary_key)
@@ -157,20 +157,37 @@ defmodule Backpex.Adapters.Memory do
 
       live_resource
       |> store()
-      |> Agent.get_and_update(&replace_item(&1, item, stored?, changeset, primary_key))
+      |> Agent.get_and_update(&replace_item(&1, stored?, changeset, primary_key))
     end
   end
 
-  defp replace_item(items, item, stored?, changeset, primary_key) do
-    if items |> Enum.reject(stored?) |> taken?(primary_key, item),
-      do: {{:error, taken(changeset, primary_key, :update)}, items},
-      else: {{:ok, item}, Enum.map(items, &if(stored?.(&1), do: item, else: &1))}
+  # The changes go into the stored item, so it keeps what others changed since the changeset was built, like the
+  # columns a database doesn't update.
+  defp replace_item(items, stored?, changeset, primary_key) do
+    case Enum.find(items, stored?) do
+      nil ->
+        {{:error, stale(changeset, primary_key)}, items}
+
+      stored ->
+        item = Ecto.Changeset.apply_changes(%{changeset | data: stored})
+
+        if items |> Enum.reject(stored?) |> taken?(primary_key, item),
+          do: {{:error, taken(changeset, primary_key, :update)}, items},
+          else: {{:ok, item}, Enum.map(items, &if(stored?.(&1), do: item, else: &1))}
+    end
   end
 
   defp taken?(items, primary_key, item) do
     value = Map.fetch!(item, primary_key)
 
     Enum.any?(items, &(Map.fetch!(&1, primary_key) == value))
+  end
+
+  # The error of an item that is gone, like the one of the `:stale_error_field` option of `Ecto.Repo.update/2`.
+  defp stale(changeset, primary_key) do
+    changeset = Ecto.Changeset.add_error(changeset, primary_key, "is stale", stale: true)
+
+    %{changeset | action: :update}
   end
 
   # The error of a unique constraint of `Ecto.Changeset`, so forms show it like the one of a database.

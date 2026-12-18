@@ -1096,7 +1096,7 @@ defmodule Backpex.Adapters.EctoTest do
             tag_count: tag_count,
             # Arithmetic of two aggregates of the same group, and an aggregate with another sort.
             tag_count_twice: expr(^tag_count + ^tag_count),
-            last_tag: Expr.aggregate(:first, :tags, value: expr(name), sort: [name: :desc])
+            last_tag: Expr.aggregate(:first, :tags, value: Expr.ref(:name), sort: [name: :desc])
           ]
         end
       end

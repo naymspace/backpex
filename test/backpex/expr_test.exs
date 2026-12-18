@@ -100,6 +100,28 @@ defmodule Backpex.ExprTest do
         end
       end
     end
+
+    test "refuses a variable without ^ at compile time, unless the expression pins it" do
+      for code <- [
+            "user = %{id: 1}; expr(user_id == user.id)",
+            "org_id = 1; expr(org_id == org_id)",
+            "tags = []; expr(exists(tags, tags == 1))",
+            "fn likes -> expr(likes > 1) end"
+          ] do
+        assert_raise CompileError, ~r/is a variable, but a name without \^ is a field in expr\/1/, fn ->
+          Code.eval_string("import Backpex.Expr; " <> code)
+        end
+      end
+
+      user_id = 1
+      assert expr(user_id == ^user_id) == %Call{name: :==, args: [%Ref{name: :user_id}, 1]}
+
+      user = %{id: 2}
+      assert expr(ref(:user) == ^user.id) == %Call{name: :==, args: [%Ref{name: :user}, 2]}
+
+      tags = []
+      assert %Exists{path: [:tags]} = expr(exists(tags, name == "a"))
+    end
   end
 
   describe "aggregate/3" do

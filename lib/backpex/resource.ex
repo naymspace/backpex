@@ -109,6 +109,9 @@ defmodule Backpex.Resource do
   @doc """
   Returns the items of the query, see `c:Backpex.Adapter.read/1`. An invalid query returns no items.
 
+  The query is run as it is: it reads only the items of the `c:Backpex.LiveResource.scope/1` if it was built with
+  `items_query/3` or `Backpex.LiveResource.index_query/1`, not with `Backpex.Query.new/2`.
+
   The adapter runs the parts of the query it supports (see `c:Backpex.Adapter.supports?/2`), and Backpex applies the
   others to its items with `Backpex.Query.apply_to/2`.
   """
@@ -166,6 +169,12 @@ defmodule Backpex.Resource do
 
   defp stage_supported?(%Query{search: nil}, :search, _adapter, _live_resource), do: true
 
+  # A condition among the targets, e.g. of `c:Backpex.Field.search_condition/3`, needs the operators of a filter.
+  defp stage_supported?(%Query{search: %{targets: targets}}, :search, adapter, live_resource) do
+    supports?(adapter, live_resource, :search) and
+      Enum.all?(targets, &(match?(%Ref{}, &1) or filter_supported?(&1, adapter, live_resource)))
+  end
+
   defp stage_supported?(query, :sort, adapter, live_resource),
     do: Query.sorts(query) == [] or supports?(adapter, live_resource, :sort)
 
@@ -205,7 +214,7 @@ defmodule Backpex.Resource do
     |> Enum.flat_map(fn
       :computed -> query.computed |> Map.values() |> Enum.flat_map(&paths/1)
       :filter -> paths(query.filter)
-      :search -> if query.search, do: Enum.map(query.search.targets, & &1.path), else: []
+      :search -> if query.search, do: Enum.flat_map(query.search.targets, &paths/1), else: []
       :sort -> query |> Query.sorts() |> Enum.map(fn {ref, _direction} -> ref.path end)
       _stage -> []
     end)
@@ -260,7 +269,8 @@ defmodule Backpex.Resource do
 
   @doc """
   Returns the number of items the query matches, see `c:Backpex.Adapter.count/1`. Ignores the sorts, the limit and the
-  offset. An invalid query matches no items.
+  offset. An invalid query matches no items. Like `read/1`, it counts only the items of the
+  `c:Backpex.LiveResource.scope/1` if the query was built with `items_query/3` or `Backpex.LiveResource.index_query/1`.
   """
   @spec count(Query.t()) :: {:ok, non_neg_integer()} | {:error, term()}
   def count(%Query{valid?: false}), do: {:ok, 0}

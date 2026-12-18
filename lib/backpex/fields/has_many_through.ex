@@ -629,8 +629,7 @@ defmodule Backpex.Fields.HasManyThrough do
       end
 
     with {:ok, ids} <- to_strings(submitted_ids),
-         {:ok, linked_ids} <- to_strings(linked_ids),
-         true <- options?(Enum.uniq(ids) -- linked_ids, child, field, assigns) do
+         true <- options?(Enum.uniq(ids) -- linked_strings(linked_ids), child, field, assigns) do
       changeset
     else
       # Ecto's message and metadata for a value outside the allowed ones, so the error translation of the app applies.
@@ -675,6 +674,10 @@ defmodule Backpex.Fields.HasManyThrough do
       _id, _acc -> {:halt, :error}
     end)
   end
+
+  # The linked ids are stored values, e.g. a `Decimal` of a custom key type. One without a text form doesn't count as
+  # linked, so a submitted id equal to it has to be an option.
+  defp linked_strings(ids), do: for(id <- ids, String.Chars.impl_for(id), do: to_string(id))
 
   defp options?([], _child, _field, _assigns), do: true
 

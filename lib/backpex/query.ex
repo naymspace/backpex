@@ -25,6 +25,10 @@ defmodule Backpex.Query do
       |> Backpex.Query.default_sort(inserted_at: :desc)
       |> Backpex.Query.limit(50)
 
+  A query built with `new/2` reads every item of the data source: it doesn't apply the `c:Backpex.LiveResource.scope/1`
+  of the LiveResource. To read only the items an admin may see, start from `Backpex.LiveResource.index_query/1` or
+  `Backpex.Resource.items_query/3`, which apply it.
+
   ## Fields
 
     * `:resource` - the LiveResource whose adapter runs the query.
@@ -110,6 +114,9 @@ defmodule Backpex.Query do
   Returns a query of the items of the LiveResource. `context` describes what the query is run for, usually
   `%{assigns: assigns}` with the assigns of the view. Adapters read it, e.g. for the `:options_query` of
   `Backpex.Adapters.Ecto`.
+
+  The query reads every item, without the `c:Backpex.LiveResource.scope/1` of the LiveResource. Use
+  `Backpex.Resource.items_query/3` for a query of the items an admin may see.
   """
   @spec new(module(), map()) :: t()
   def new(live_resource, context \\ %{}) when is_atom(live_resource) and is_map(context) do

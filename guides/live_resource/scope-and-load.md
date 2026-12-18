@@ -25,6 +25,10 @@ end
 
 Return `nil` to keep all items.
 
+Pin every value with `^`: inside `expr/1`, a name without `^` is a field. A forgotten `^` doesn't compile when the name
+is a variable the expression doesn't pin elsewhere, e.g. `expr(user_id == user.id)`, which would otherwise compare
+`user_id` with the `id` of the `user` relationship and keep the items of every tenant.
+
 The scope limits what Backpex reads, and the views of Backpex only write items they have read. Your own code that calls
 `Backpex.Resource.update/6`, `Backpex.Resource.update_all/5` or `Backpex.Resource.delete_all/4` decides which items it
 passes: these functions check `c:Backpex.LiveResource.can?/3`, not the scope.

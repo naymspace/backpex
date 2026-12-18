@@ -192,6 +192,14 @@ defmodule Backpex.Filters.RangeTest do
       assert result.valid?
     end
 
+    test "validate/3 checks the type of the field of the filter" do
+      assert {:error, [value: {"has invalid start value", []}]} =
+               RangeFilter.validate({:quantity, %{type: :number}}, %{"start" => "1.5", "end" => ""}, @assigns)
+
+      assert {:ok, %{"start" => "1.5"}} =
+               RangeFilter.validate({:price, %{type: :number}}, %{"start" => "1.5", "end" => ""}, @assigns)
+    end
+
     test "returns error for a decimal value on an integer field of a LiveResource that is not loaded yet" do
       :code.purge(NotLoadedLiveResource)
       :code.delete(NotLoadedLiveResource)

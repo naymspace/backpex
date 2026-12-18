@@ -126,8 +126,8 @@ defmodule Backpex.Adapter do
         #{inspect(adapter)} has to pass the :supports option to `use Backpex.Adapter`: the parts of a query the adapter \
         runs itself, see Backpex.Adapter.supports?/2.
 
-        Pass `supports: :all` if the adapter runs every part of a query (filter, search, sort, offset, limit, count and \
-        aggregate), or `supports: []` if it only returns all items, so Backpex applies the query to them in memory.
+        Pass `supports: :all` if the adapter runs every part of a query (computed, filter, search, sort, offset, limit, \
+        count and aggregate), or `supports: []` if it only returns all items, so Backpex applies the query to them in memory.
         """
     end
   end

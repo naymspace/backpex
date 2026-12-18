@@ -182,6 +182,27 @@ defmodule Backpex.Integration.Adapters.MemoryAdapterTest do
       assert %{action: :update, errors: [id: {"has already been taken", [constraint: :unique]}]} = changeset
       assert @store |> Memory.items() |> Enum.map(& &1.id) == [1, 2, 3, 4]
     end
+
+    test "update/2 changes the stored item and keeps what others changed since" do
+      [bravo | _notes] = Memory.items(@store)
+      changeset = change_note(bravo, %{title: "Renamed"})
+
+      assert Memory.update_all([bravo], %{likes: 9}, MemoryNoteLive) == {:ok, 1}
+      assert {:ok, %MemoryNote{id: 1, title: "Renamed", likes: 9}} = Memory.update(changeset, MemoryNoteLive)
+      assert %MemoryNote{title: "Renamed", likes: 9} = @store |> Memory.items() |> hd()
+    end
+
+    test "update/2 refuses an item that is gone" do
+      [bravo | _notes] = Memory.items(@store)
+      changeset = change_note(bravo, %{title: "Renamed"})
+
+      assert {:ok, [_bravo]} = Memory.delete_all([bravo], MemoryNoteLive)
+
+      assert {:error, %{action: :update, errors: [id: {"is stale", [stale: true]}]}} =
+               Memory.update(changeset, MemoryNoteLive)
+
+      assert @store |> Memory.items() |> Enum.map(& &1.id) == [2, 3, 4]
+    end
   end
 
   test "the views hide the writes an adapter doesn't support and refuse them", %{conn: conn} do

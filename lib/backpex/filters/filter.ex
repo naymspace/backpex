@@ -384,14 +384,14 @@ defmodule Backpex.Filter do
       def changeset(changeset, _filter, _assigns), do: changeset
 
       @impl Backpex.Filter
-      def validate({_name, config} = _filter, value, assigns) do
-        filter = {:value, config}
-        changeset = {%{}, %{value: type(filter, assigns)}} |> cast(%{value: value}, [:value])
+      def validate({name, _config} = filter, value, assigns) do
+        # Keyed by the name of the filter, as in the index view, since `changeset/3` may look up the field by it.
+        changeset = {%{}, %{name => type(filter, assigns)}} |> cast(%{name => value}, [name])
         changeset = changeset(changeset, filter, assigns)
 
         case apply_action(changeset, :validate) do
-          {:ok, data} -> {:ok, Map.get(data, :value)}
-          {:error, changeset} -> {:error, changeset.errors}
+          {:ok, data} -> {:ok, Map.get(data, name)}
+          {:error, changeset} -> {:error, Enum.map(changeset.errors, fn {_name, error} -> {:value, error} end)}
         end
       end
 
