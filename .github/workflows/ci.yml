@@ -143,7 +143,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18.7@sha256:d1c808ec33bc29f4c3cc461e6fb551b6c3573efa740e807b65834d349df1959d
+        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         env:
           POSTGRES_PASSWORD: postgres
         ports:
@@ -296,7 +296,7 @@ jobs:
         browser: [firefox, webkit]
     services:
       postgres:
-        image: postgres:18.7@sha256:d1c808ec33bc29f4c3cc461e6fb551b6c3573efa740e807b65834d349df1959d
+        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         env:
           POSTGRES_PASSWORD: postgres
         ports:
