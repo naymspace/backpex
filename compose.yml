@@ -28,7 +28,7 @@ services:
       postgres:
         condition: service_healthy
   postgres:
-    image: postgres:18.7@sha256:3eab16bcc9f03c3cda15c4195d98f241677556ca95ade20ead13fabb1c089ac9
+    image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
     environment:
       - POSTGRES_PASSWORD=postgres
     ports:
