@@ -1,68 +1,39 @@
 defmodule Backpex.Filters.MultiSelectTest do
   use ExUnit.Case, async: true
 
-  import Ecto.Query
+  import Backpex.Expr, only: [expr: 1]
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
   alias Backpex.Filters.MultiSelect, as: MultiSelectFilter
 
   doctest MultiSelectFilter
 
-  defmodule TestItem do
-    use Ecto.Schema
+  defmodule TranslatingLive do
+    @moduledoc false
+    def translate({msg, _opts}), do: msg
+  end
 
-    @primary_key {:id, :id, autogenerate: false}
-    schema "items" do
-      field :status, :string
-      field :user_id, :binary_id
-      field :category, :string
+  describe "prompt/2" do
+    test "returns the prompt option, the result of a prompt function or a default prompt" do
+      assert MultiSelectFilter.prompt({:user_id, %{prompt: "Any user"}}, %{}) == "Any user"
+
+      assert MultiSelectFilter.prompt({:user_id, %{prompt: fn assigns -> assigns.prompt end}}, %{prompt: "Pick"}) ==
+               "Pick"
+
+      assert MultiSelectFilter.prompt({:user_id, %{}}, %{live_resource: TranslatingLive}) == "Select options..."
     end
   end
 
-  describe "query/4" do
-    test "returns original query when value is empty list" do
-      base_query = from(TestItem)
-
-      query = MultiSelectFilter.query(base_query, :user_id, [], %{})
-
-      assert query == base_query
+  describe "condition/3" do
+    test "returns nil when no value is selected" do
+      assert MultiSelectFilter.condition({:user_id, %{}}, [], %{}) == nil
     end
 
-    test "applies IN condition for single value" do
-      base_query = from(TestItem)
-
-      query = MultiSelectFilter.query(base_query, :user_id, ["acdd1860-65ce-4ed6-a37c-433851cf68d7"], %{})
-
-      assert [%{expr: where_expr}] = query.wheres
-      assert match?({:in, _, _}, where_expr)
-    end
-
-    test "applies IN condition for multiple values" do
-      base_query = from(TestItem)
+    test "keeps the items whose field has one of the values" do
       values = ["acdd1860-65ce-4ed6-a37c-433851cf68d7", "9d78ce5e-9334-4a6c-a076-f1e72522de2"]
 
-      query = MultiSelectFilter.query(base_query, :user_id, values, %{})
-
-      assert [%{expr: where_expr}] = query.wheres
-      assert match?({:in, _, _}, where_expr)
-    end
-
-    test "works with string values" do
-      base_query = from(TestItem)
-
-      query = MultiSelectFilter.query(base_query, :status, ["open", "pending"], %{})
-
-      assert [%{expr: where_expr}] = query.wheres
-      assert match?({:in, _, _}, where_expr)
-    end
-
-    test "works with different attribute names" do
-      base_query = from(TestItem)
-
-      query = MultiSelectFilter.query(base_query, :category, ["electronics", "books"], %{})
-
-      assert [%{expr: where_expr}] = query.wheres
-      assert match?({:in, _, _}, where_expr)
+      assert MultiSelectFilter.condition({:user_id, %{}}, values, %{}) == expr(user_id in ^values)
+      assert MultiSelectFilter.condition({:status, %{}}, ["open"], %{}) == expr(status in ["open"])
     end
   end
 
@@ -80,7 +51,7 @@ defmodule Backpex.Filters.MultiSelectTest do
         {%{}, %{users: {:array, :string}}}
         |> Ecto.Changeset.cast(%{users: ["acdd1860-65ce-4ed6-a37c-433851cf68d7"]}, [:users])
 
-      result = MultiSelectFilter.changeset(changeset, :users, test_options())
+      result = MultiSelectFilter.changeset(changeset, {:users, %{options: test_options()}}, %{})
 
       assert result.valid?
     end
@@ -93,7 +64,7 @@ defmodule Backpex.Filters.MultiSelectTest do
           [:users]
         )
 
-      result = MultiSelectFilter.changeset(changeset, :users, test_options())
+      result = MultiSelectFilter.changeset(changeset, {:users, %{options: test_options()}}, %{})
 
       assert result.valid?
     end
@@ -103,7 +74,7 @@ defmodule Backpex.Filters.MultiSelectTest do
         {%{}, %{users: {:array, :string}}}
         |> Ecto.Changeset.cast(%{users: ["bob"]}, [:users])
 
-      result = MultiSelectFilter.changeset(changeset, :users, test_options())
+      result = MultiSelectFilter.changeset(changeset, {:users, %{options: test_options()}}, %{})
 
       assert result.valid?
     end
@@ -113,7 +84,7 @@ defmodule Backpex.Filters.MultiSelectTest do
         {%{}, %{users: {:array, :string}}}
         |> Ecto.Changeset.cast(%{users: ["invalid-uuid"]}, [:users])
 
-      result = MultiSelectFilter.changeset(changeset, :users, test_options())
+      result = MultiSelectFilter.changeset(changeset, {:users, %{options: test_options()}}, %{})
 
       refute result.valid?
       assert Keyword.has_key?(result.errors, :users)
@@ -127,7 +98,7 @@ defmodule Backpex.Filters.MultiSelectTest do
           [:users]
         )
 
-      result = MultiSelectFilter.changeset(changeset, :users, test_options())
+      result = MultiSelectFilter.changeset(changeset, {:users, %{options: test_options()}}, %{})
 
       refute result.valid?
       assert Keyword.has_key?(result.errors, :users)
@@ -138,7 +109,7 @@ defmodule Backpex.Filters.MultiSelectTest do
         {%{}, %{users: {:array, :string}}}
         |> Ecto.Changeset.cast(%{users: []}, [:users])
 
-      result = MultiSelectFilter.changeset(changeset, :users, test_options())
+      result = MultiSelectFilter.changeset(changeset, {:users, %{options: test_options()}}, %{})
 
       assert result.valid?
     end
@@ -148,7 +119,7 @@ defmodule Backpex.Filters.MultiSelectTest do
         {%{}, %{users: {:array, :string}}}
         |> Ecto.Changeset.cast(%{}, [:users])
 
-      result = MultiSelectFilter.changeset(changeset, :users, test_options())
+      result = MultiSelectFilter.changeset(changeset, {:users, %{options: test_options()}}, %{})
 
       assert result.valid?
     end
@@ -221,9 +192,18 @@ defmodule Backpex.Filters.MultiSelectTest do
   end
 
   defp render_form(assigns) do
+    {config, assigns} = Keyword.split(assigns, [:options, :prompt, :searchable])
+    config = Map.new([options: @form_options] ++ config)
+
     assigns =
       Keyword.merge(
-        [form: Phoenix.Component.to_form(%{}, as: :filters), field: :status, value: nil, options: @form_options],
+        [
+          filter: {:status, config},
+          form: Phoenix.Component.to_form(%{}, as: :filters),
+          field: :status,
+          value: nil,
+          live_resource: nil
+        ],
         assigns
       )
 

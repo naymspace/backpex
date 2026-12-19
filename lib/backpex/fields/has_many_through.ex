@@ -28,10 +28,26 @@ defmodule Backpex.Fields.HasManyThrough do
       doc: "List to map additional data of the pivot table to Backpex fields.",
       type: :keyword_list
     ],
+    options_filter: [
+      doc: """
+      An expression that the options match, see `Backpex.Expr`, or a function that receives the assigns and returns
+      one. Its fields are fields of the related items. Works with every adapter, e.g.
+      `fn assigns -> expr(team_id == ^assigns.current_user.team_id) end`.
+      """,
+      type: {:or, [{:fun, 1}, :any]}
+    ],
+    options_sort: [
+      doc: """
+      The order of the options, like `Backpex.Query.sort/2`, e.g. `[name: :asc]`, or a function that receives the assigns
+      and returns it. Its fields are fields or computed values of the related items, see `c:Backpex.LiveResource.load/1`.
+      Works with every adapter.
+      """,
+      type: {:or, [{:fun, 1}, {:list, :any}]}
+    ],
     searchable_options: [
       doc: """
-      Whether the select of the related record is `Backpex.HTML.Combobox.combobox/1`, whose popup has a search input, instead of
-      `Backpex.HTML.Combobox.select/1`. Set it to `true` for a relation whose records grow with the data. With
+      Whether the select of the related record is `Backpex.HTML.Combobox.combobox/1`, whose popup has a search input,
+      instead of `Backpex.HTML.Combobox.select/1`. Set it to `true` for a relation whose records grow with the data. With
       `server_search` the field always has a search input, so `false` raises a configuration error. Defaults to
       `true` with `server_search`, else `false`.
       """,
@@ -41,9 +57,10 @@ defmodule Backpex.Fields.HasManyThrough do
       doc: """
       Whether the select of the related record loads `query_limit` options at a time, searches them on the server by
       the `display_field` and loads further options with "Show more", instead of loading every option of the
-      `options_query` and filtering them in the browser. Set it for a relation with many records. The `display_field`
-      may be a virtual field that the `options_query` fills with `select_merge`. The pages follow the order of the
-      `options_query`, so give it an `order_by` for pages that neither overlap nor skip options.
+      field and filtering them in the browser. Set it for a relation with many records. The `display_field` may be a
+      computed value of the relation, see `c:Backpex.LiveResource.load/1`, or a virtual field that the `options_query`
+      fills with `select_merge`. The pages follow the order of the options, so set `options_sort` for pages that
+      neither overlap nor skip options.
       """,
       type: :boolean,
       default: false
@@ -59,14 +76,15 @@ defmodule Backpex.Fields.HasManyThrough do
     ],
     options_query: [
       doc: """
-      Manipulates the list of available options in the select. Can be used to select additional data for the
-      `display_field` option or to limit the available entries.
+      Only for `Backpex.Adapters.Ecto`: manipulates the list of available options in the select. Can be used to select
+      additional data for the `display_field` option or to limit the available entries. Receives the `Ecto.Query` and
+      the assigns, and returns a query.
 
       The form of the field also checks the submitted records against the options query: it links only options and
       keeps the records the item is already linked to. The check only runs for a field that is part of the form and not
       readonly, so the options query is no replacement for a check in your changeset.
 
-      Defaults to `fn (query, _field) -> query end` which returns all entries.
+      Defaults to `fn query, _assigns -> query end` which returns all entries.
       """,
       type: {:fun, 2}
     ]
@@ -118,11 +136,11 @@ defmodule Backpex.Fields.HasManyThrough do
   See the [readonly](/guides/fields/readonly.md) guide for details.
   """
   use Backpex.Field, config_schema: @config_schema
-  import Ecto.Query
   import Backpex.HTML.Layout, except: [ok: 1, noreply: 1]
   alias Backpex.Fields.OptionsQuery
   alias Backpex.HTML.Combobox
   alias Backpex.LiveResource
+  alias Backpex.Resource
   alias Ecto.Changeset
   require Backpex
 
@@ -135,8 +153,7 @@ defmodule Backpex.Fields.HasManyThrough do
   end
 
   defp apply_action(socket, :form) do
-    schema = socket.assigns.live_resource.adapter_config(:schema)
-    association = association(schema, socket.assigns.name)
+    association = association(socket.assigns.live_resource, socket.assigns.name)
 
     socket
     |> assign_new(:association, fn -> association end)
@@ -145,21 +162,18 @@ defmodule Backpex.Fields.HasManyThrough do
 
   defp apply_action(socket, _type), do: socket
 
-  # The options query may depend on other assigns, e.g. a value of the form. The options are loaded again whenever the
-  # resulting query changes. Without server search, they are every option of the options query.
+  # The options may depend on other assigns, e.g. a value of the form. They are loaded again whenever the key of the
+  # options changes. Without server search, they are every option.
   defp assign_options(socket) do
-    %{field_options: field_options, association: association} = socket.assigns
-
-    query =
-      from(association.child.queryable)
-      |> maybe_options_query(field_options, socket.assigns)
+    %{field_options: field_options} = socket.assigns
+    options_key = OptionsQuery.key(socket.assigns)
 
     socket =
-      if Map.get(socket.assigns, :options_base_query) == query do
+      if Map.get(socket.assigns, :options_key) == options_key do
         socket
       else
         socket
-        |> assign(options_base_query: query, offset: 0)
+        |> assign(options_key: options_key, offset: 0)
         |> assign_new(:search_input, fn -> "" end)
         |> OptionsQuery.assign_page(&options_opts/1)
       end
@@ -173,9 +187,9 @@ defmodule Backpex.Fields.HasManyThrough do
   end
 
   # The related records of the entries, which the table shows. With server search they may be on no loaded page, so
-  # they are loaded on their own. They are loaded again only when the entries or the options query change.
+  # they are loaded on their own. They are loaded again only when the entries or the key of the options change.
   defp assign_linked_records(socket) do
-    %{assigns: %{association: association, options_base_query: query} = assigns} = socket
+    %{assigns: %{association: association, options_key: options_key} = assigns} = socket
     %{owner_key: owner_key, related_key: related_key} = association.child
 
     # The form of a field is built from a changeset.
@@ -185,30 +199,26 @@ defmodule Backpex.Fields.HasManyThrough do
     loaded = Map.new(assigns.option_records, &{Map.get(&1, related_key), &1})
 
     case assigns do
-      %{linked_records_of: {^query, ^ids}} ->
+      %{linked_records_of: {^options_key, ^ids}} ->
         socket
 
       _assigns ->
-        # An entry holds an id of the params even if it is refused, so it may be none.
-        missing_ids =
-          association.child.queryable
-          |> OptionsQuery.cast_ids(related_key, ids)
-          |> Enum.reject(&Map.has_key?(loaded, &1))
+        missing_ids = Enum.reject(ids, &Map.has_key?(loaded, &1))
 
-        fetched = if missing_ids == [], do: [], else: OptionsQuery.all(query, [ids: missing_ids], options_opts(assigns))
+        fetched =
+          if missing_ids == [], do: [], else: OptionsQuery.all(assigns, [ids: missing_ids], options_opts(assigns))
+
         linked_records = Enum.map(ids, &Map.get(loaded, &1)) |> Enum.reject(&is_nil/1) |> Enum.concat(fetched)
 
-        assign(socket, linked_records: linked_records, linked_records_of: {query, ids})
+        assign(socket, linked_records: linked_records, linked_records_of: {options_key, ids})
     end
   end
 
   # How the field reads its options, see `Backpex.Fields.OptionsQuery.list/3`.
-  defp options_opts(%{field_options: field_options, association: association} = assigns) do
+  defp options_opts(%{field_options: field_options, association: association}) do
     display_field = field_options.display_field
 
     [
-      repo: assigns.live_resource.adapter_config(:repo),
-      queryable: association.child.queryable,
       label: display_field,
       value: association.child.related_key,
       search_by: display_field
@@ -218,8 +228,7 @@ defmodule Backpex.Fields.HasManyThrough do
   @impl Backpex.Field
   def render_value(assigns) do
     %{item: item, name: assoc_field_name} = assigns
-    schema = assigns.live_resource.adapter_config(:schema)
-    %{pivot: %{field: pivot_field}, child: %{field: child_field}} = association(schema, assoc_field_name)
+    %{pivot: %{field: pivot_field}, child: %{field: child_field}} = association(assigns.live_resource, assoc_field_name)
 
     listables =
       Map.get(item, pivot_field, [])
@@ -608,8 +617,8 @@ defmodule Backpex.Fields.HasManyThrough do
   # through the params or, when the params have no entries, through the assocs of the form, which the buttons of the
   # field build from earlier params. `cast_assoc` replaces the entries of the assocs with the ones of the params.
   @impl Backpex.Field
-  def before_changeset(changeset, attrs, _metadata, repo, {name, field_options} = _field, assigns) do
-    %{pivot: pivot, child: child} = association(assigns.live_resource.adapter_config(:schema), name)
+  def before_changeset(changeset, attrs, _metadata, {name, _field_options} = field, assigns) do
+    %{pivot: pivot, child: child} = association(assigns.live_resource, name)
     linked_ids = changeset.data |> Map.get(pivot.field) |> linked_ids(child.owner_key)
     assigns = OptionsQuery.put_submitted_form(assigns, changeset, attrs)
 
@@ -619,8 +628,8 @@ defmodule Backpex.Fields.HasManyThrough do
         :error -> assigns |> Map.get(:assocs, []) |> Keyword.get(pivot.field, []) |> stored_ids(child.owner_key)
       end
 
-    with {:ok, ids} <- cast_ids(submitted_ids, child),
-         true <- options?(Enum.uniq(ids) -- linked_ids, child, repo, field_options, assigns) do
+    with {:ok, ids} <- to_strings(submitted_ids),
+         true <- options?(Enum.uniq(ids) -- linked_strings(linked_ids), child, field, assigns) do
       changeset
     else
       # Ecto's message and metadata for a value outside the allowed ones, so the error translation of the app applies.
@@ -628,7 +637,10 @@ defmodule Backpex.Fields.HasManyThrough do
     end
   end
 
-  defp linked_ids(entries, owner_key) when is_list(entries), do: Enum.map(entries, &Map.get(&1, owner_key))
+  defp linked_ids(entries, owner_key) when is_list(entries) do
+    entries |> Enum.map(&Map.get(&1, owner_key)) |> Enum.reject(&is_nil/1)
+  end
+
   defp linked_ids(_not_loaded, _owner_key), do: []
 
   # The form sends the pivot entries as a map of indexes to params, a client may send a list.
@@ -654,29 +666,26 @@ defmodule Backpex.Fields.HasManyThrough do
     |> Enum.reject(&(&1 in [nil, ""]))
   end
 
-  defp cast_ids(ids, %{queryable: queryable, related_key: related_key}) do
-    Enum.reduce_while(ids, {:ok, []}, fn id, {:ok, acc} ->
-      case OptionsQuery.cast_id(queryable, related_key, id) do
-        {:ok, id} -> {:cont, {:ok, [id | acc]}}
-        :error -> {:halt, :error}
-      end
+  # The form renders the ids as strings, so the submitted ids are compared as strings. An id in another spelling, e.g.
+  # with a leading zero, counts as another id and has to be an option. Anything else, e.g. a map, is no id.
+  defp to_strings(ids) do
+    Enum.reduce_while(ids, {:ok, []}, fn
+      id, {:ok, acc} when is_binary(id) or is_integer(id) -> {:cont, {:ok, [to_string(id) | acc]}}
+      _id, _acc -> {:halt, :error}
     end)
   end
 
-  defp options?([], _child, _repo, _field_options, _assigns), do: true
+  # The linked ids are stored values, e.g. a `Decimal` of a custom key type. One without a text form doesn't count as
+  # linked, so a submitted id equal to it has to be an option.
+  defp linked_strings(ids), do: for(id <- ids, String.Chars.impl_for(id), do: to_string(id))
 
-  defp options?(ids, child, repo, field_options, assigns) do
-    %{queryable: queryable, related_key: related_key} = child
+  defp options?([], _child, _field, _assigns), do: true
 
-    option_ids =
-      queryable
-      |> from()
-      |> maybe_options_query(field_options, assigns)
-      |> OptionsQuery.with_ids(queryable, related_key, ids)
-      |> exclude(:select)
-      |> exclude(:preload)
-      |> select([option], field(option, ^related_key))
-      |> repo.all()
+  defp options?(ids, child, field, assigns) do
+    %{related_key: related_key} = child
+    criteria = [ids: ids, key: related_key]
+    {:ok, options} = Resource.list_options(field, criteria, assigns, assigns.live_resource)
+    option_ids = Enum.map(options, &to_string(Map.get(&1, related_key)))
 
     ids -- option_ids == []
   end
@@ -685,7 +694,7 @@ defmodule Backpex.Fields.HasManyThrough do
   # key of the pivot, the select of the related item and the pivot fields.
   @impl Backpex.Field
   def param_keys({name, field_options}, assigns) do
-    %{pivot: pivot} = association(assigns.live_resource.adapter_config(:schema), name)
+    %{pivot: pivot} = association(assigns.live_resource, name)
 
     pivot_keys =
       field_options
@@ -695,7 +704,7 @@ defmodule Backpex.Fields.HasManyThrough do
       end)
 
     entry_keys =
-      [pivot.owner_key | pivot.queryable.__schema__(:primary_key)]
+      [pivot.owner_key | pivot.primary_key]
       |> Enum.map(&Atom.to_string/1)
       |> Enum.concat(pivot_keys)
 
@@ -743,25 +752,19 @@ defmodule Backpex.Fields.HasManyThrough do
     |> OptionsQuery.validate_search!(field, live_resource)
   end
 
-  defp maybe_options_query(query, %{options_query: options_query} = _field_options, assigns),
-    do: options_query.(query, assigns)
-
-  defp maybe_options_query(query, _field_options, _assigns), do: query
-
-  defp association(parent_schema, field_name) do
-    assoc = parent_schema.__schema__(:association, field_name)
-    pivot = parent_schema.__schema__(:association, List.first(assoc.through))
-    child = pivot.queryable.__schema__(:association, List.last(assoc.through))
+  defp association(live_resource, field_name) do
+    %{through: through} = Resource.association(field_name, live_resource)
+    pivot = List.first(through)
+    child = List.last(through)
 
     %{
       pivot: %{
         field: pivot.field,
-        queryable: pivot.queryable,
-        owner_key: child.owner_key
+        owner_key: child.owner_key,
+        primary_key: pivot.primary_key
       },
       child: %{
         field: child.field,
-        queryable: child.queryable,
         owner_key: child.owner_key,
         related_key: child.related_key
       }
@@ -771,7 +774,7 @@ defmodule Backpex.Fields.HasManyThrough do
   # The key that tells whether a pivot item is saved. Pivot schemas with a composite primary key or without one are not
   # supported: for them the primary key of the child LiveResource is read from the pivot item, as it was for all pivots.
   defp pivot_primary_key(association, field_options) do
-    case association.pivot.queryable.__schema__(:primary_key) do
+    case association.pivot.primary_key do
       [primary_key] -> primary_key
       _other -> field_options.live_resource.config(:primary_key)
     end
@@ -832,7 +835,7 @@ defmodule Backpex.Fields.HasManyThrough do
         <Layout.input_label id={@label_id} for={"#{@form[@owner_key].id}-trigger"} text={@label} />
       </:label>
       <%!--
-        With server search, the options are one page of the options query. The related records of the entries are passed
+        With server search, the options are one page of all options. The related records of the entries are passed
         on their own, as they may be on no loaded page.
       --%>
       <Combobox.field_select

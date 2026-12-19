@@ -242,8 +242,8 @@ defmodule Backpex.FormComponent do
   # for a long time. A save reads the item again and calls `fun` with a socket that holds the current item, so the
   # editable and readonly checks, the uploads and the `:edit` check answer for the record the write will touch. The
   # changeset and the hooks keep the base item: the changes are then exactly the values the admin changed, and values
-  # others wrote to the other fields while the form was open are kept. An item that was deleted or has left the scope
-  # of the `item_query` is not saved.
+  # others wrote to the other fields while the form was open are kept. An item that was deleted or has left the
+  # `scope/1` of the LiveResource is not saved.
   defp with_current_item(%{assigns: %{live_action: :edit}} = socket, fun) do
     %{live_resource: live_resource, item: item, fields: fields} = socket.assigns
 

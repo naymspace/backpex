@@ -14,7 +14,7 @@ defmodule Backpex.Fields.HasMany do
       doc: """
       The live resource of the association. The field links the items to their show view with it (see `:link_assocs`)
       and takes the primary key of the items from its config. Without it, the items are not linked and the primary key
-      comes from the schema of the association.
+      comes from the description of the association, see `c:Backpex.Adapter.describe/2`.
       """,
       type: :atom
     ],
@@ -23,15 +23,32 @@ defmodule Backpex.Fields.HasMany do
       type: :boolean,
       default: true
     ],
+    options_filter: [
+      doc: """
+      An expression that the options match, see `Backpex.Expr`, or a function that receives the assigns and returns
+      one. Its fields are fields of the related items. Works with every adapter, e.g.
+      `fn assigns -> expr(team_id == ^assigns.current_user.team_id) end`.
+      """,
+      type: {:or, [{:fun, 1}, :any]}
+    ],
+    options_sort: [
+      doc: """
+      The order of the options, like `Backpex.Query.sort/2`, e.g. `[name: :asc]`, or a function that receives the assigns
+      and returns it. Its fields are fields or computed values of the related items, see `c:Backpex.LiveResource.load/1`.
+      Works with every adapter.
+      """,
+      type: {:or, [{:fun, 1}, {:list, :any}]}
+    ],
     options_query: [
       doc: """
-      Manipulates the list of available options in the multi select.
+      Only for `Backpex.Adapters.Ecto`: manipulates the list of available options in the multi select. Receives the
+      `Ecto.Query` and the assigns, and returns a query.
 
       The form of the field also checks the submitted records against the options query: it links only options. A
       linked record that is no longer an option is unlinked when the form is saved. The check only runs for a field
       that is part of the form and not readonly, so the options query is no replacement for a check in your changeset.
 
-      Defaults to `fn (query, _field) -> query end` which returns all entries.
+      Defaults to `fn query, _assigns -> query end` which returns all entries.
       """,
       type: {:fun, 2}
     ],
@@ -54,10 +71,10 @@ defmodule Backpex.Fields.HasMany do
     server_search: [
       doc: """
       Whether the multi select loads `query_limit` options at a time, searches them on the server by the
-      `display_field`, or the `select` expression of the field if it has one, and loads further options with "Show
-      more". The `display_field` may be a virtual field that the `options_query` fills with `select_merge`. Without
-      it, the multi select loads every option of the `options_query` and filters them in the browser. The pages follow the order of the `options_query`, so give it an `order_by` for pages that neither overlap nor
-      skip options.
+      `display_field` and loads further options with "Show more". The `display_field` may be a computed value of the
+      relation, see `c:Backpex.LiveResource.load/1`, or a virtual field that the `options_query` fills with
+      `select_merge`. Without it, the multi select loads every option and filters them in the browser. The pages
+      follow the order of the options, so set `options_sort` for pages that neither overlap nor skip options.
       """,
       type: :boolean,
       default: true
@@ -109,7 +126,8 @@ defmodule Backpex.Fields.HasMany do
           module: Backpex.Fields.HasMany,
           label: "Posts",
           display_field: :title,
-          options_query: &where(&1, [user], user.role == :admin),
+          options_filter: expr(published == true),
+          options_sort: [title: :asc],
           live_resource: DemoWeb.PostLive
         }
       ]
@@ -117,12 +135,10 @@ defmodule Backpex.Fields.HasMany do
   """
   use Backpex.Field, config_schema: @config_schema
 
-  import Ecto.Query
-
-  alias Backpex.Adapters.Ecto, as: EctoAdapter
   alias Backpex.Authorization
   alias Backpex.Fields.OptionsQuery
   alias Backpex.HTML.Combobox
+  alias Backpex.Resource
   alias Backpex.Router
 
   require Backpex
@@ -184,7 +200,7 @@ defmodule Backpex.Fields.HasMany do
         </:label>
 
         <%!--
-          With server search, the options are one page of the options query, so the server searches them and "Show
+          With server search, the options are one page of all options, so the server searches them and "Show
           more" loads the next page. The selected items are passed on their own, as they may be on no loaded page.
         --%>
         <Combobox.field_select
@@ -223,7 +239,7 @@ defmodule Backpex.Fields.HasMany do
   attr :name, :string, required: true
   attr :form, Phoenix.HTML.Form, required: true
 
-  # "Select all" selects every option of the options query, also the ones on pages that are not loaded. The browser
+  # "Select all" selects every option, also the ones on pages that are not loaded. The browser
   # only knows the loaded options, so the server selects them: the button submits a param of its own.
   defp toggle_all(assigns) do
     {param, button_text} =
@@ -280,55 +296,47 @@ defmodule Backpex.Fields.HasMany do
   end
 
   @impl Backpex.Field
-  def schema({name, _field_options}, schema) do
-    schema.__schema__(:association, name)
-    |> Map.get(:queryable)
-  end
-
-  @impl Backpex.Field
-  def before_changeset(changeset, attrs, _metadata, repo, field, assigns) do
-    {field_name, _field_options} = field
-    schema = schema(field, changeset.data.__struct__)
-    field_name_string = to_string(field_name)
-
-    new_assocs = get_new_assocs(attrs, field_name_string, schema, repo, field, assigns)
-
-    if is_nil(new_assocs) do
-      changeset
-    else
-      Ecto.Changeset.put_assoc(changeset, field_name, new_assocs)
+  def before_changeset(changeset, attrs, _metadata, {field_name, _field_options} = field, assigns) do
+    case get_new_assocs(attrs, to_string(field_name), field, assigns) do
+      nil -> changeset
+      new_assocs -> Resource.put_assoc(changeset, field_name, new_assocs, assigns.live_resource)
     end
   end
 
-  defp get_new_assocs(attrs, field_name_string, schema, repo, {_name, field_options} = field, assigns) do
+  defp get_new_assocs(attrs, field_name_string, field, assigns) do
     cond do
       # It is important add empty maps when selecting or deselecting all items to force the list to be always present
       # in the changes. Otherwise it would not work if the item already contains all items ("select all") or
       # none items ("deselect all"). "Select all" selects the options, so the options query applies, as for the ids.
       Map.has_key?(attrs, field_name_string <> "_select_all") ->
-        [%{} | schema |> maybe_options_query(field_options, assigns) |> repo.all()]
+        {:ok, assocs} = Resource.list_options(field, [], assigns, assigns.live_resource)
+        [%{} | assocs]
 
       Map.has_key?(attrs, field_name_string <> "_deselect_all") ->
         [%{}]
 
       assoc_ids = Map.get(attrs, field_name_string) ->
-        get_assocs_by_ids(assoc_ids, schema, repo, field, assigns)
+        get_assocs_by_ids(assoc_ids, field, assigns)
 
       true ->
         nil
     end
   end
 
-  defp get_assocs_by_ids(assoc_ids, schema, repo, {_name, field_options} = field, assigns) do
+  defp get_assocs_by_ids(assoc_ids, field, assigns) do
     case assoc_ids do
       ids when is_list(ids) and ids != [] ->
-        primary_key = primary_key(field, schema)
-        ids = OptionsQuery.cast_ids(schema, primary_key, ids)
+        filtered_ids = Enum.reject(ids, &(&1 == ""))
 
-        schema
-        |> where([x], field(x, ^primary_key) in ^ids)
-        |> maybe_options_query(field_options, assigns)
-        |> repo.all()
+        {:ok, assocs} =
+          Resource.list_options(
+            field,
+            [ids: filtered_ids, key: primary_key(field, assigns.live_resource)],
+            assigns,
+            assigns.live_resource
+          )
+
+        assocs
 
       "" ->
         []
@@ -378,59 +386,33 @@ defmodule Backpex.Fields.HasMany do
     assign(assigns, :link, link)
   end
 
-  # The options query may depend on other assigns, e.g. a value of the form. The options are loaded again whenever the
-  # resulting query changes.
+  # The options may depend on other assigns, e.g. a value of the form. They are loaded again whenever the key of the
+  # options changes.
   defp maybe_assign_options(socket) do
-    query = options_base_query(socket.assigns)
+    options_key = OptionsQuery.key(socket.assigns)
 
-    if Map.get(socket.assigns, :options_base_query) == query do
+    if Map.get(socket.assigns, :options_key) == options_key do
       socket
     else
-      socket = assign(socket, options_base_query: query, offset: 0)
-
       socket
-      |> assign(:options_count, count_options(socket.assigns))
-      |> assign_options()
+      |> assign(options_key: options_key, offset: 0)
+      |> assign(:options_count, OptionsQuery.count(socket.assigns))
+      |> OptionsQuery.assign_page(&options_opts/1)
     end
   end
 
-  defp options_base_query(assigns) do
-    %{field_options: field_options} = assigns
-    queryable = queryable(assigns)
-
-    from(queryable, as: ^EctoAdapter.name_by_schema(queryable))
-    |> maybe_options_query(field_options, assigns)
-  end
-
-  defp assign_options(socket), do: OptionsQuery.assign_page(socket, &options_opts/1)
-
-  defp count_options(assigns) do
-    OptionsQuery.count(assigns.options_base_query, [], options_opts(assigns))
-  end
-
   # How the field reads its options, see `Backpex.Fields.OptionsQuery.list/3`.
-  defp options_opts(%{field: {_name, field_options} = field} = assigns) do
-    queryable = queryable(assigns)
-
-    [
-      repo: assigns.live_resource.adapter_config(:repo),
-      queryable: queryable,
-      label: display_field_form(field),
-      value: primary_key(field, queryable),
-      search_by: Map.get(field_options, :select) || display_field(field)
-    ]
+  defp options_opts(%{field: field, live_resource: live_resource}) do
+    [label: display_field_form(field), value: primary_key(field, live_resource), search_by: display_field(field)]
   end
-
-  defp maybe_options_query(query, %{options_query: options_query}, assigns), do: options_query.(query, assigns)
-  defp maybe_options_query(query, _field_options, _assigns), do: query
 
   def assign_selected(socket) do
-    primary_key = primary_key(socket.assigns.field, queryable(socket.assigns))
+    primary_key = primary_key(socket.assigns.field, socket.assigns.live_resource)
 
     selected_ids = extract_selected_ids(socket.assigns.form[socket.assigns.name].value, primary_key)
     selected_items = fetch_selected_items(socket, selected_ids)
 
-    # Items that are no longer options, e.g. because a value the options query depends on changed, are deselected.
+    # Items that are no longer options, e.g. because a value the options depend on changed, are deselected.
     socket
     |> assign(:selected, selected_items)
     |> assign(:selected_ids, Enum.map(selected_items, fn {_label, id} -> id end))
@@ -460,34 +442,26 @@ defmodule Backpex.Fields.HasMany do
   defp fetch_from_db(ids_to_fetch, socket) do
     %{assigns: assigns} = socket
 
-    opts = options_opts(assigns)
-    ids = OptionsQuery.cast_ids(opts[:queryable], opts[:value], ids_to_fetch)
-
-    OptionsQuery.list(assigns.options_base_query, [ids: ids], opts)
+    OptionsQuery.list(assigns, [ids: ids_to_fetch], options_opts(assigns))
   end
 
-  defp queryable(%{live_resource: live_resource, field: field}) do
-    schema(field, live_resource.adapter_config(:schema))
-  end
-
-  # The primary key of the related items: as configured in their LiveResource, else the one of their schema.
-  defp primary_key({name, field_options}, queryable) do
+  # The primary key of the related items: as configured in their LiveResource, else the one of their description.
+  defp primary_key({name, field_options}, live_resource) do
     case Map.get(field_options, :live_resource) do
-      nil -> schema_primary_key(name, queryable)
-      live_resource -> live_resource.config(:primary_key)
+      nil -> described_primary_key(name, live_resource)
+      related_live_resource -> related_live_resource.config(:primary_key)
     end
   end
 
-  defp schema_primary_key(name, {_source, schema}), do: schema_primary_key(name, schema)
-
-  defp schema_primary_key(name, schema) do
-    case schema.__schema__(:primary_key) do
-      [primary_key] ->
+  defp described_primary_key(name, live_resource) do
+    case Resource.describe([name], live_resource) do
+      %{primary_key: [primary_key]} ->
         primary_key
 
       _other ->
         raise ArgumentError,
-              "The schema of the field #{name} has no single primary key. Set the :live_resource option of the field."
+              "The related items of the field #{name} have no single primary key. Set the :live_resource option of " <>
+                "the field."
     end
   end
 

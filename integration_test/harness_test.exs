@@ -1,6 +1,7 @@
 defmodule Backpex.Integration.HarnessTest do
   use Backpex.ConnCase, async: true
 
+  alias Backpex.Adapters.Memory
   alias Backpex.Test.EctoFactory
 
   test "renders the index view of every routed LiveResource", %{conn: conn} do
@@ -23,7 +24,16 @@ defmodule Backpex.Integration.HarnessTest do
              live_routes |> Enum.map(&elem(&1, 1)) |> Enum.uniq() |> Enum.sort()
 
     for {_path, live_resource} <- index_routes do
-      live_resource.adapter_config(:schema) |> build_with_factory() |> insert()
+      schema = live_resource.adapter_config(:schema)
+      item = build_with_factory(schema)
+
+      # Items of an embedded schema are kept in the store of `Backpex.Adapters.Memory`, not in the database.
+      if schema.__schema__(:source) do
+        insert(item)
+      else
+        store = live_resource.adapter_config(:store)
+        Memory.put_items(store, [item | Memory.items(store)])
+      end
     end
 
     for {path, live_resource} <- index_routes do

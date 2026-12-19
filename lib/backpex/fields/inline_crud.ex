@@ -392,15 +392,23 @@ defmodule Backpex.Fields.InlineCRUD do
   end
 
   # The schema of the entries comes from the changeset of the form, as the form of a resource action or an item action
-  # works on the `base_schema/1` of the action, not on the schema of the LiveResource.
-  defp primary_keys(%{changeset: %Ecto.Changeset{types: types}}, name) do
-    case relation(types, name) do
-      %{related: related} -> :primary_key |> related.__schema__() |> Enum.map(&Atom.to_string/1)
-      nil -> []
-    end
+  # works on the `base_schema/1` of the action, not on the schema of the LiveResource. `inputs_for` renders the primary
+  # key of each stored entry as a hidden input, so these are the keys of the hidden inputs of the entries.
+  defp primary_keys(%{changeset: %Ecto.Changeset{types: types} = changeset}, name) do
+    if relation(types, name), do: hidden_keys(changeset, name), else: []
   end
 
   defp primary_keys(_assigns, _name), do: []
+
+  defp hidden_keys(changeset, name) do
+    form = Phoenix.Component.to_form(changeset)
+
+    form.source
+    |> form.impl.to_form(form, name, [])
+    |> Enum.flat_map(&Keyword.keys(&1.hidden))
+    |> Enum.uniq()
+    |> Enum.map(&Atom.to_string/1)
+  end
 
   # The `Ecto.Embedded` or `Ecto.Association` struct of the field in the types of a changeset. `cast_embed/3`,
   # `cast_assoc/3` and `inputs_for` take only these two shapes.
@@ -420,12 +428,6 @@ defmodule Backpex.Fields.InlineCRUD do
   end
 
   defp cardinality(_form_field), do: :many
-
-  @impl Backpex.Field
-  def schema({name, _field_options}, schema) do
-    schema.__schema__(:association, name)
-    |> Map.get(:queryable)
-  end
 
   defp get_link(assigns, entry) do
     live_resource = Map.get(assigns.field_options, :live_resource)
