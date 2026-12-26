@@ -42,10 +42,6 @@ defmodule Backpex.Field do
       doc: "A function to overwrite the template used in forms. It should take `assigns` and return a HEEX template.",
       type: {:fun, 1}
     ],
-    custom_alias: [
-      doc: "A custom alias for the field.",
-      type: :atom
-    ],
     align: [
       doc: "Align the field value on index views.",
       type: {:in, [:left, :center, :right]}
@@ -99,20 +95,6 @@ defmodule Backpex.Field do
       """,
       type: {:or, [:string, {:fun, 1}]}
     ],
-    select: [
-      doc: """
-      Define a dynamic select query expression for this field.
-
-      ### Example
-
-          full_name: %{
-            module: Backpex.Fields.Text,
-            label: "Full Name",
-            select: dynamic([user: u], fragment("concat(?, ' ', ?)", u.first_name, u.last_name)),
-          }
-      """,
-      type: {:struct, Ecto.Query.DynamicExpr}
-    ],
     only: [
       doc: "Define the only views where this field should be visible.",
       type: {:list, {:in, [:new, :edit, :show, :index]}}
@@ -140,6 +122,8 @@ defmodule Backpex.Field do
   ### Options
 
   These are general field options which can be used on every field. Check the field modules for field-specific options.
+  The adapter of the LiveResource may add options, see
+  `c:Backpex.Adapter.field_config_schema/0`.
 
   #{NimbleOptions.docs(@config_schema)}
 
@@ -223,15 +207,36 @@ defmodule Backpex.Field do
   @callback display_field(field :: tuple()) :: atom()
 
   @doc """
-  The schema to be used in queries. In most cases this is the schema defined in the resource configuration.
-  In fields with associations this is the schema of the corresponding relation. The function will receive the field definition and the schema defined in the resource configuration.
-  """
-  @callback schema(field :: tuple(), schema :: atom()) :: atom()
-
-  @doc """
   Determines whether the field is an association or not.
   """
   @callback association?(field :: tuple()) :: boolean()
+
+  @doc """
+  Returns the condition an item matches when the search of the index view finds it by this field, as an expression
+  (see `Backpex.Expr`). Without it, an item matches when the value the field shows contains the search term, ignoring
+  the case.
+
+  Receives the field, the `Backpex.Expr.Ref` of the value the field shows (see `Backpex.LiveResource.field_ref/1`) and
+  the search term as the user typed it. A condition of the database, e.g. on a formatted date, is a native expression
+  of the adapter, see `Backpex.Expr.native/3`:
+
+      import Backpex.Expr
+
+      @impl Backpex.Field
+      def search_condition(_field, ref, term), do: expr(starts_with(ref(^ref.path, ^ref.name), ^term))
+
+      @impl Backpex.Field
+      def search_condition(_field, %{path: [], name: name}, term) do
+        native(
+          Backpex.Adapters.Ecto,
+          dynamic([item], ilike(fragment("to_char(?, 'DD.MM.YYYY')", field(item, ^name)), ^"%\#{term}%"))
+        )
+      end
+
+  The functions of `Backpex.Expr` match `%`, `_` and `\\` in the term literally. A native condition with `ilike` that
+  should do so has to escape them with a backslash.
+  """
+  @callback search_condition(field :: tuple(), ref :: Backpex.Expr.Ref.t(), term :: String.t()) :: Backpex.Expr.t()
 
   @doc """
   This function will be called in the `FormComponent` and may be used to assign uploads.
@@ -244,37 +249,12 @@ defmodule Backpex.Field do
   The `Backpex.Fields.HasMany` uses this callback to put the linked associations into the changeset.
   """
   @callback before_changeset(
-              changeset :: Socket.t(),
+              changeset :: Ecto.Changeset.t(),
               attrs :: map(),
               metadata :: keyword(),
-              repo :: module(),
               field :: tuple(),
               assigns :: map()
             ) :: Ecto.Changeset.t()
-
-  @doc """
-  Defines the search condition. Defaults to an ilike condition with text comparison. The function has to return a query wrapped into a `Ecto.Query.dynamic/2` which is then passed into a `Ecto.Query.where/3`.
-
-  `search_string` is a ready `LIKE` pattern: the search of the admin, with `\\`, `%` and `_` escaped by a backslash
-  and wrapped in `%`. Pass it to `like` or `ilike` as it is, so these characters match literally.
-
-  ## Example
-
-  Imagine the underlying database type of the field is an integer. Before text comparison in an ilike condition you have to cast the integer to text.
-
-  The function could return the following query to make the field searchable.
-
-      dynamic(
-        [{^schema_name, schema_name}],
-        ilike(fragment("CAST(? AS TEXT)", schema_name |> field(^field_name)), ^search_string)
-      )
-  """
-  @callback search_condition(
-              schema_name :: binary(),
-              field_name :: binary(),
-              search_string :: binary()
-            ) ::
-              Ecto.Query.dynamic_expr()
 
   @doc """
   Returns the files of the item as a list of strings.
@@ -360,6 +340,7 @@ defmodule Backpex.Field do
             ) :: String.t()
 
   @optional_callbacks render_index_form: 1,
+                      search_condition: 3,
                       index_assigns: 3,
                       index_editable_change: 3,
                       list_existing_files: 2,
@@ -372,6 +353,19 @@ defmodule Backpex.Field do
   Returns the default config schema.
   """
   def default_config_schema, do: @config_schema
+
+  # The options the adapter of the LiveResource adds to fields. A child field of `Backpex.Fields.InlineCRUD` is
+  # validated with the name of its parent instead of a LiveResource and takes none.
+  @doc false
+  def adapter_config_schema(live_resource) do
+    with true <- is_atom(live_resource) and function_exported?(live_resource, :config, 1),
+         adapter = live_resource.config(:adapter),
+         true <- Code.ensure_loaded?(adapter) and function_exported?(adapter, :field_config_schema, 0) do
+      adapter.field_config_schema()
+    else
+      _no_schema -> []
+    end
+  end
 
   @doc """
   Defines `Backpex.Field` behaviour and provides default implementations.
@@ -399,8 +393,14 @@ defmodule Backpex.Field do
       @doc false
       def validate_config!({name, options} = _field, live_resource) do
         field_options = Keyword.new(options)
+        # The options of the adapter are only known at runtime, so only the schema without them is compiled once.
+        schema =
+          case Backpex.Field.adapter_config_schema(live_resource) do
+            [] -> @compiled_config_schema
+            adapter_schema -> Backpex.Field.default_config_schema() ++ adapter_schema ++ @config_schema
+          end
 
-        case NimbleOptions.validate(field_options, @compiled_config_schema) do
+        case NimbleOptions.validate(field_options, schema) do
           {:ok, validated_options} ->
             validated_options
 
@@ -417,10 +417,18 @@ defmodule Backpex.Field do
     end
   end
 
-  defmacro __before_compile__(_env) do
-    quote generated: true do
-      import Ecto.Query
+  defmacro __before_compile__(env) do
+    # Backpex no longer calls `before_changeset/6`, so a field that still defines it would silently lose its changes.
+    if Module.defines?(env.module, {:before_changeset, 6}, :def) do
+      raise CompileError,
+        file: env.file,
+        description: """
+        #{inspect(env.module)} defines before_changeset/6, but the callback no longer receives the repo. Implement \
+        before_changeset/5 instead, see the guide on upgrading to v0.26.
+        """
+    end
 
+    quote generated: true do
       @impl Phoenix.LiveComponent
       def render(%{type: :index} = assigns) do
         if Backpex.Field.index_editable_enabled?(assigns.field_options, assigns) do
@@ -445,9 +453,6 @@ defmodule Backpex.Field do
       def display_field({name, _field_options} = _field), do: name
 
       @impl Backpex.Field
-      def schema(_field, schema), do: schema
-
-      @impl Backpex.Field
       def association?(_field), do: false
 
       @impl Backpex.Field
@@ -457,15 +462,7 @@ defmodule Backpex.Field do
       def assign_uploads(_field, socket), do: socket
 
       @impl Backpex.Field
-      def search_condition(schema_name, field_name, search_string) do
-        dynamic(
-          [{^schema_name, schema_name}],
-          schema_name |> field(^field_name) |> ilike(^search_string)
-        )
-      end
-
-      @impl Backpex.Field
-      def before_changeset(changeset, _attrs, _metadata, _repo, _field, _assigns), do: changeset
+      def before_changeset(changeset, _attrs, _metadata, _field, _assigns), do: changeset
     end
   end
 
@@ -733,11 +730,11 @@ defmodule Backpex.Field do
   `:context_assigns` option of `Backpex.LiveResource`.
 
   The item is read again with `Backpex.Resource.get/4` before it is saved, so the checks, the changeset and the hooks
-  see its current values instead of the ones that were rendered. The `item_query` of the adapter config therefore
+  see its current values instead of the ones that were rendered. The `c:Backpex.LiveResource.scope/1` therefore
   receives the assigns of the field component as well.
 
-  The change is not saved if the field is not index editable or readonly, if the item is gone or has left the scope of
-  the `item_query`, if the user may not edit the item, or while a resource action is open, as the adapter would use the
+  The change is not saved if the field is not index editable or readonly, if the item is gone or has left the
+  `c:Backpex.LiveResource.scope/1`, if the user may not edit the item, or while a resource action is open, as the adapter would use the
   changeset of the resource action. The value is then kept in the form and marked as invalid.
   """
   def handle_index_editable(socket, value, change) do

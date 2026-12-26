@@ -1,50 +1,30 @@
 defmodule Backpex.Filters.SelectTest do
   use ExUnit.Case, async: true
 
-  import Ecto.Query
+  import Backpex.Expr, only: [expr: 1]
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
   alias Backpex.Filters.Select, as: SelectFilter
 
   doctest SelectFilter
 
-  defmodule TestItem do
-    use Ecto.Schema
+  defmodule TranslatingLive do
+    @moduledoc false
+    def translate({msg, _opts}), do: msg
+  end
 
-    @primary_key {:id, :id, autogenerate: false}
-    schema "items" do
-      field :status, :string
-      field :category, :string
-      field :priority, :integer
+  describe "prompt/2" do
+    test "returns the prompt option, the result of a prompt function or a default prompt" do
+      assert SelectFilter.prompt({:status, %{prompt: "Any status"}}, %{}) == "Any status"
+      assert SelectFilter.prompt({:status, %{prompt: fn assigns -> assigns.prompt end}}, %{prompt: "Pick"}) == "Pick"
+      assert SelectFilter.prompt({:status, %{}}, %{live_resource: TranslatingLive}) == "Select an option..."
     end
   end
 
-  describe "query/4" do
-    test "applies equality condition for attribute" do
-      base_query = from(TestItem)
-
-      query = SelectFilter.query(base_query, :status, "open", %{})
-
-      assert [%{expr: where_expr}] = query.wheres
-      assert match?({:==, _, _}, where_expr)
-    end
-
-    test "works with string values" do
-      base_query = from(TestItem)
-
-      query = SelectFilter.query(base_query, :category, "electronics", %{})
-
-      assert [%{expr: where_expr}] = query.wheres
-      assert match?({:==, _, _}, where_expr)
-    end
-
-    test "works with different attribute names" do
-      base_query = from(TestItem)
-
-      query = SelectFilter.query(base_query, :priority, 1, %{})
-
-      assert [%{expr: where_expr}] = query.wheres
-      assert match?({:==, _, _}, where_expr)
+  describe "condition/3" do
+    test "keeps the items whose field equals the value" do
+      assert SelectFilter.condition({:status, %{}}, "open", %{}) == expr(status == "open")
+      assert SelectFilter.condition({:priority, %{}}, 1, %{}) == expr(priority == 1)
     end
   end
 
@@ -56,7 +36,7 @@ defmodule Backpex.Filters.SelectTest do
     test "validates selected value exists in options (atom)" do
       changeset = {%{}, %{status: :string}} |> Ecto.Changeset.cast(%{status: "open"}, [:status])
 
-      result = SelectFilter.changeset(changeset, :status, test_options())
+      result = SelectFilter.changeset(changeset, {:status, %{options: test_options()}}, %{})
 
       assert result.valid?
     end
@@ -64,7 +44,7 @@ defmodule Backpex.Filters.SelectTest do
     test "validates selected value exists in options (string)" do
       changeset = {%{}, %{status: :string}} |> Ecto.Changeset.cast(%{status: "pending"}, [:status])
 
-      result = SelectFilter.changeset(changeset, :status, test_options())
+      result = SelectFilter.changeset(changeset, {:status, %{options: test_options()}}, %{})
 
       assert result.valid?
     end
@@ -72,7 +52,7 @@ defmodule Backpex.Filters.SelectTest do
     test "returns error for invalid option value" do
       changeset = {%{}, %{status: :string}} |> Ecto.Changeset.cast(%{status: "invalid"}, [:status])
 
-      result = SelectFilter.changeset(changeset, :status, test_options())
+      result = SelectFilter.changeset(changeset, {:status, %{options: test_options()}}, %{})
 
       refute result.valid?
       assert Keyword.has_key?(result.errors, :status)
@@ -81,7 +61,7 @@ defmodule Backpex.Filters.SelectTest do
     test "accepts nil value" do
       changeset = {%{}, %{status: :string}} |> Ecto.Changeset.cast(%{}, [:status])
 
-      result = SelectFilter.changeset(changeset, :status, test_options())
+      result = SelectFilter.changeset(changeset, {:status, %{options: test_options()}}, %{})
 
       assert result.valid?
     end
@@ -89,7 +69,7 @@ defmodule Backpex.Filters.SelectTest do
     test "accepts empty string value" do
       changeset = {%{}, %{status: :string}} |> Ecto.Changeset.cast(%{status: ""}, [:status])
 
-      result = SelectFilter.changeset(changeset, :status, test_options())
+      result = SelectFilter.changeset(changeset, {:status, %{options: test_options()}}, %{})
 
       assert result.valid?
     end
@@ -150,9 +130,18 @@ defmodule Backpex.Filters.SelectTest do
   end
 
   defp render_form(assigns) do
+    {config, assigns} = Keyword.split(assigns, [:options, :prompt, :searchable])
+    config = Map.new([options: @form_options] ++ config)
+
     assigns =
       Keyword.merge(
-        [form: Phoenix.Component.to_form(%{}, as: :filters), field: :status, value: nil, options: @form_options],
+        [
+          filter: {:status, config},
+          form: Phoenix.Component.to_form(%{}, as: :filters),
+          field: :status,
+          value: nil,
+          live_resource: nil
+        ],
         assigns
       )
 

@@ -223,7 +223,7 @@ defmodule DemoWeb.ItemAction.SoftDelete do
           {:ok, _items} =
             Backpex.Resource.update_all(
               items,
-              [set: [deleted_at: datetime, reason: data.reason]],
+              %{deleted_at: datetime, reason: data.reason},
               socket.assigns,
               socket.assigns.live_resource,
               event_name: "deleted",
@@ -267,7 +267,7 @@ Backpex enforces this for you — you do not need to check it again inside `c:Ba
 
 **Each gesture is authorized exactly once per step.** An action without a confirmation modal is authorized immediately before `c:Backpex.ItemAction.handle/3` runs. An action with one is authorized when the modal opens and again when it is submitted — the second check is deliberate, because a permission may be revoked, or the selection widened, while the modal is open.
 
-**The selection is re-read right before the execution gate.** A selection is a snapshot: rows are cached when they are selected, and a confirmation modal can stay open for as long as the user likes. Backpex therefore re-reads every selected item by its primary key immediately before the authoritative gate — the one that runs just before `c:Backpex.ItemAction.handle/3` — authorizes those fresh records, and hands *them* to `handle/3`. If another actor changed a row in the meantime, `can?/3` sees the new values, not the rendered ones. If a row was deleted, or left the resource's [`item_query/3`](item-query.html) scope, it comes back as `nil` and the gate raises `Backpex.NoResultsError` instead of writing to a record nobody checked. The re-read goes through the adapter, so `item_query/3` applies exactly as it does everywhere else.
+**The selection is re-read right before the execution gate.** A selection is a snapshot: rows are cached when they are selected, and a confirmation modal can stay open for as long as the user likes. Backpex therefore re-reads every selected item by its primary key immediately before the authoritative gate — the one that runs just before `c:Backpex.ItemAction.handle/3` — authorizes those fresh records, and hands *them* to `handle/3`. If another actor changed a row in the meantime, `can?/3` sees the new values, not the rendered ones. If a row was deleted, or left the `c:Backpex.LiveResource.scope/1` of the resource, it comes back as `nil` and the gate raises `Backpex.NoResultsError` instead of writing to a record nobody checked. The re-read goes through the adapter, so `c:Backpex.LiveResource.scope/1` applies exactly as it does everywhere else.
 
 > #### The re-read is not a lock {: .warning}
 >
@@ -293,7 +293,7 @@ Backpex.Resource.update_all(other_items, updates, socket.assigns, socket.assigns
 A cascade write to a *different* resource (nullifying a foreign key, for example) is not a user-initiated action on that resource at all — pass `authorize?: false`:
 
 ```elixir
-Backpex.Resource.update_all(item.posts, [set: [user_id: nil]], socket.assigns, MyAppWeb.PostLive,
+Backpex.Resource.update_all(item.posts, %{user_id: nil}, socket.assigns, MyAppWeb.PostLive,
   event_name: "updated",
   authorize?: false
 )

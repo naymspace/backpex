@@ -80,7 +80,10 @@ defmodule Backpex.LiveResource do
           {:fun, 1},
           map: [
             by: [
-              doc: "The column used for ordering.",
+              doc: """
+              The field to order by: a field of the items, a computed value (see `c:computed/1`) or a path through
+              relationships to one item, e.g. `:"author.last_name"`.
+              """,
               type: :atom
             ],
             direction: [
@@ -103,8 +106,8 @@ defmodule Backpex.LiveResource do
       - `:smallest` treats `NULL` as smaller than any value: first in ascending (`ASC NULLS FIRST`) and last in
         descending order (`DESC NULLS LAST`). This was the behaviour before v0.23.
 
-      Fields can override this with their own `:order_nulls` option. Ordering by the `primary_key` always uses the
-      database default, since a primary key is never `NULL`. `:first`, `:last` and `:smallest` need a matching index (e.g.
+      Fields can override this with their own `:order_nulls` option. `Backpex.Adapters.Ecto` always orders a primary
+      key column of the schema by the database default, since a primary key is never `NULL`. `:first`, `:last` and `:smallest` need a matching index (e.g.
       `create index(:posts, ["published_at NULLS FIRST"])`), otherwise the database sorts the whole table on every
       page load. See the [Ordering](live_resource/ordering.md) guide.
       """,
@@ -225,8 +228,8 @@ defmodule Backpex.LiveResource do
   Enforcement is strict: a single unauthorized item in a selection raises `Backpex.ForbiddenError`
   instead of silently dropping that item.
 
-  Read operations (`:index`, `:show`) are enforced in the view layer only. `Backpex.Resource.list/4`,
-  `Backpex.Resource.get/4` and `Backpex.Resource.count/4` do not call this callback.
+  Read operations (`:index`, `:show`) are enforced in the view layer only. `Backpex.Resource.read/1`,
+  `Backpex.Resource.get/4` and `Backpex.Resource.count/1` do not call this callback.
 
   Return a boolean. Only `true` allows; `false` and `nil` deny, and any other value raises an
   `ArgumentError` instead of passing as truthy.
@@ -254,6 +257,58 @@ defmodule Backpex.LiveResource do
   """
   @callback render_resource_slot(assigns :: map(), action :: atom(), position :: atom()) ::
               %Rendered{}
+
+  @doc """
+  Returns an expression that every item of the resource matches, or `nil` for all items, e.g. to show the posts of the
+  current user only. See `Backpex.Expr`.
+
+  Backpex adds it to every query of the items: the index view, its count and metrics, the show and edit views, and the
+  items item actions are applied to. It works with every adapter. Writes don't apply it: `Backpex.Resource.update/6`,
+  `Backpex.Resource.update_all/5` and `Backpex.Resource.delete_all/4` check `c:can?/3` for the items they are given.
+
+      import Backpex.Expr
+
+      @impl Backpex.LiveResource
+      def scope(assigns), do: expr(user_id == ^assigns.current_user.id)
+  """
+  @callback scope(assigns :: map()) :: Backpex.Expr.t() | keyword() | nil
+
+  @doc """
+  Returns the relationships to load into the items of the resource, besides the ones of its association fields, e.g.
+  for the functions of fields that show related data. See `Backpex.Query.load/2` for the nested form and
+  `Backpex.Query.related/1` for sorting the related items or computing values of them:
+
+      @impl Backpex.LiveResource
+      def load(_assigns) do
+        [
+          comments: :author,
+          user: Backpex.Query.related(computed: [full_name: expr(concat([first_name, last_name], " "))])
+        ]
+      end
+
+  The computed values of a relationship also go into the options of its association field, so a
+  `Backpex.Fields.BelongsTo` field can show them with its `:display_field`, sort by them and search them.
+  """
+  @callback load(assigns :: map()) :: list()
+
+  @doc """
+  Returns values Backpex computes for every item of the resource, as a keyword list of names and expressions (see the
+  [Values](`m:Backpex.Expr#module-values`) of `Backpex.Expr`). A field with the same name shows the value, and the index
+  view sorts by it and searches it like any other field:
+
+      @impl Backpex.LiveResource
+      def computed(_assigns) do
+        [
+          full_name: expr(concat([first_name, last_name], " ")),
+          show_likes: expr(likes > 0),
+          author_name: expr(author.name)
+        ]
+      end
+
+  A value the expressions of `Backpex.Expr` can't describe, e.g. a fragment of SQL, is a native expression of the
+  adapter, see `Backpex.Expr.native/3`.
+  """
+  @callback computed(assigns :: map()) :: keyword()
 
   @doc """
   A optional keyword list of [filters](Backpex.Filter.html) to be used on the index view.
@@ -388,7 +443,7 @@ defmodule Backpex.LiveResource do
   Receives the assigns of the view when it mounts: the assigns of your `on_mount` hooks, e.g. the current scope,
   `:live_action` and `:live_resource`. Defaults to the topic of the `pubsub` option.
 
-  The topics must cover every item that the item query can show in that view, or the view misses the events of the
+  The topics must cover every item that `c:scope/1` can show in that view, or the view misses the events of the
   items left out. Each topic should be one that `c:broadcast_topics/1` returns for some items.
 
   ## Example
@@ -470,6 +525,15 @@ defmodule Backpex.LiveResource do
       def fields, do: []
 
       @impl Backpex.LiveResource
+      def scope(_assigns), do: nil
+
+      @impl Backpex.LiveResource
+      def load(_assigns), do: []
+
+      @impl Backpex.LiveResource
+      def computed(_assigns), do: []
+
+      @impl Backpex.LiveResource
       def filters, do: []
 
       @impl Backpex.LiveResource
@@ -507,6 +571,9 @@ defmodule Backpex.LiveResource do
                      broadcast_topics: 1,
                      subscription_topics: 1,
                      fields: 0,
+                     scope: 1,
+                     load: 1,
+                     computed: 1,
                      filters: 0,
                      filters: 1,
                      layout: 1,
@@ -735,17 +802,9 @@ defmodule Backpex.LiveResource do
   end
 
   def default_attrs(:new, fields, assigns) do
-    schema = assigns.live_resource.adapter_config(:schema)
-
     Enum.reduce(fields, %{}, fn
-      {name, %{default: default} = field_options} = field, attrs ->
-        if field_options.module.association?(field) && schema.__schema__(:association, name).cardinality == :one do
-          owner_key = schema.__schema__(:association, name).owner_key
-
-          Map.put(attrs, owner_key, default.(assigns))
-        else
-          Map.put(attrs, name, default.(assigns))
-        end
+      {_name, %{default: default} = field_options} = field, attrs ->
+        Map.put(attrs, default_attr_key(field, field_options, assigns.live_resource), default.(assigns))
 
       _field, attrs ->
         attrs
@@ -763,6 +822,16 @@ defmodule Backpex.LiveResource do
   end
 
   def default_attrs(_live_action, _fields, _assigns), do: %{}
+
+  # The default of a field for a single associated item is the value of the key the association is based on.
+  defp default_attr_key({name, _options} = field, field_options, live_resource) do
+    with true <- field_options.module.association?(field),
+         %{cardinality: :one, owner_key: owner_key} <- Resource.association(name, live_resource) do
+      owner_key
+    else
+      _other -> name
+    end
+  end
 
   @context_assigns [:live_resource, :live_action, :params, :fields, :item_actions, :return_to, :item]
 
@@ -915,20 +984,16 @@ defmodule Backpex.LiveResource do
   defp can_view_field?(_field_options, _assigns), do: true
 
   @doc """
-  Returns all search options.
+  Returns all search options: the search string and the searchable fields.
   """
-  def search_options(params, fields, schema) do
+  def search_options(params, fields) do
     {
       Map.get(
         params,
         "search",
         Map.get(params, :search, "")
       ),
-      fields
-      |> Keyword.filter(fn {_name, field_options} -> Map.get(field_options, :searchable, false) end)
-      |> Enum.map(fn {name, field_options} = field ->
-        {name, Map.put(field_options, :queryable, field_options.module.schema(field, schema))}
-      end)
+      Keyword.filter(fields, fn {_name, field_options} -> Map.get(field_options, :searchable, false) end)
     }
   end
 
@@ -949,62 +1014,100 @@ defmodule Backpex.LiveResource do
   def orderable?(field) when is_nil(field), do: false
   def orderable?({_name, field_options}), do: Map.get(field_options, :orderable, true)
 
-  def build_criteria(assigns) do
+  @doc """
+  Builds the query of the index view from its assigns: the items of the resource (see `Backpex.Resource.items_query/3`)
+  that match the search and the active filters, in the current order, on the current page. See `Backpex.Query`.
+
+  The query has the fields of the index view of the LiveResource, so it also works with the assigns of item actions and
+  resource actions, which have fields of their own, e.g. for an export. Remove the page with
+  `Backpex.Query.unset(query, [:limit, :offset])` to export all items of the current search and filters, or the order
+  with `:sort` and `:default_sort` to count them.
+  """
+  @spec index_query(map()) :: Backpex.Query.t()
+  def index_query(%{live_resource: live_resource} = assigns),
+    do: index_query(assigns, live_resource.fields(:index, assigns))
+
+  @doc """
+  Same as `index_query/1` with the given fields of the index view, e.g. the `:fields` of its assigns.
+  """
+  @spec index_query(map(), list()) :: Backpex.Query.t()
+  def index_query(assigns, fields) do
     %{
       live_resource: live_resource,
-      filters: filters,
       query_options: query_options,
-      init_order: init_order,
-      fields: fields
+      init_order: init_order
     } = assigns
 
-    # Get validated filter values from assigns, falling back to empty map
-    filter_values = Map.get(assigns, :filter_values, %{})
-
-    schema = live_resource.adapter_config(:schema)
-
     field = Enum.find(fields, fn {name, _field_options} -> name == query_options.order_by end)
+    %{page: page, per_page: per_page} = query_options
 
-    order =
-      if orderable?(field) do
-        {field_name, field_options} = field
+    query =
+      fields
+      |> Resource.items_query(assigns, live_resource)
+      |> filter_query(Map.put(assigns, :fields, fields))
+      |> Backpex.Query.limit(per_page)
+      |> Backpex.Query.offset((page - 1) * per_page)
 
-        order = %{
-          by: field_options.module.display_field(field),
-          schema: field_options.module.schema(field, schema),
-          direction: query_options.order_direction,
-          field_name: field_name
-        }
+    if orderable?(field) do
+      {_name, field_options} = field
+      direction = Backpex.Query.direction(query_options.order_direction, order_nulls(live_resource, field_options))
 
-        primary_key? =
-          order.schema == schema and not Map.has_key?(field_options, :select) and
-            not Map.has_key?(field_options, :custom_alias) and order.by == live_resource.config(:primary_key)
+      Backpex.Query.sort(query, [{field_ref(field), direction}])
+    else
+      %{by: by, direction: direction} = resolve_init_order(init_order, assigns)
+      direction = Backpex.Query.direction(direction, order_nulls(live_resource, %{}))
 
-        Map.put(order, :nulls, order_nulls(live_resource, field_options, primary_key?))
-      else
-        init_order = resolve_init_order(init_order, assigns)
-        primary_key? = init_order.by == live_resource.config(:primary_key)
-
-        Map.merge(init_order, %{
-          schema: schema,
-          field_name: nil,
-          nulls: order_nulls(live_resource, %{}, primary_key?)
-        })
-      end
-
-    [
-      order: order,
-      pagination: %{page: query_options.page, size: query_options.per_page},
-      search: search_options(query_options, fields, schema),
-      filter_values: filter_values,
-      filter_configs: filters
-    ]
+      Backpex.Query.default_sort(query, [{by, direction}])
+    end
   end
 
-  # A primary key is never NULL, so NULLS FIRST/LAST would only keep the database from using the primary key index.
-  defp order_nulls(_live_resource, _field_options, true = _primary_key?), do: :default
+  @doc """
+  Adds the search and the active filters of the index view to the query, e.g. to count the items of the index view.
+  """
+  @spec filter_query(Backpex.Query.t(), map()) :: Backpex.Query.t()
+  def filter_query(query, assigns) do
+    %{query_options: query_options, fields: fields} = assigns
+    {search, searchable_fields} = search_options(query_options, fields)
+    filters = Map.get(assigns, :filters, [])
 
-  defp order_nulls(live_resource, field_options, false = _primary_key?) do
+    query
+    |> Backpex.Query.search(search, Enum.map(searchable_fields, &search_target(&1, search)))
+    |> filter_values(Map.get(assigns, :filter_values, %{}), filters, assigns)
+  end
+
+  defp filter_values(query, filter_values, filters, assigns) do
+    Enum.reduce(filter_values, query, fn {name, value}, query ->
+      case Keyword.get(filters, name) do
+        nil -> query
+        config -> Backpex.Query.filter(query, Backpex.Filter.to_condition({name, config}, value, assigns))
+      end
+    end)
+  end
+
+  # The condition of `c:Backpex.Field.search_condition/3`, or the ref of the value the field shows.
+  defp search_target({_name, %{module: module}} = field, search) do
+    if is_binary(search) and Code.ensure_loaded?(module) and function_exported?(module, :search_condition, 3),
+      do: module.search_condition(field, field_ref(field), search),
+      else: field_ref(field)
+  end
+
+  @doc """
+  Returns the `Backpex.Expr.Ref` of the value a field shows, which the index view sorts and searches by: the field
+  itself, or the display field of the related items of an association field.
+  """
+  @spec field_ref({atom(), map()}) :: Backpex.Expr.Ref.t()
+  def field_ref({name, %{module: module} = field_options} = field) do
+    display_field =
+      if Code.ensure_loaded?(module) and function_exported?(module, :display_field, 1),
+        do: module.display_field(field) || name,
+        else: Map.get(field_options, :display_field, name)
+
+    if Code.ensure_loaded?(module) and function_exported?(module, :association?, 1) and module.association?(field),
+      do: Backpex.Expr.ref([name], display_field),
+      else: Backpex.Expr.ref(display_field)
+  end
+
+  defp order_nulls(live_resource, field_options) do
     Map.get(field_options, :order_nulls) || live_resource.config(:order_nulls) || :default
   end
 
@@ -1097,29 +1200,16 @@ defmodule Backpex.LiveResource do
   @doc """
   Returns list of active filters.
 
-  Active filters are those defined in the LiveResource that the current user
-  has permission to use (based on the filter's `can?/1` callback).
+  Active filters are those defined in the LiveResource that the current user has permission to use, see
+  `Backpex.Filter.can?/2`. Their options are validated, see `Backpex.Filter.validate_config!/2`.
   """
   def active_filters(assigns) do
-    assigns
-    |> assigns.live_resource.filters()
-    |> filters_by_can(assigns)
-  end
+    %{live_resource: live_resource} = assigns
 
-  # Like `active_filters/1`, but validates the configuration of the filters first. The index view calls it when it
-  # loads its params; `active_filters/1` also runs on every render, so it leaves the validation out.
-  @doc false
-  def validated_active_filters(%{live_resource: live_resource} = assigns) do
     assigns
     |> live_resource.filters()
     |> Backpex.Filter.validate_configs!(live_resource)
-    |> filters_by_can(assigns)
-  end
-
-  defp filters_by_can(filters, assigns) do
-    Enum.filter(filters, fn {_key, option} ->
-      option.module.can?(assigns)
-    end)
+    |> Enum.filter(&Backpex.Filter.can?(&1, assigns))
   end
 
   @doc """

@@ -10,13 +10,8 @@ defmodule Backpex.Metrics.Value do
       type: :string,
       required: true
     ],
-    select: [
-      doc: "Dynamic query expression defining the column to select. This is usually an aggregate function.",
-      type: :any,
-      required: true
-    ],
     format: [
-      doc: "A function to post-process the selected value from the database to display in frontend.",
+      doc: "A function to post-process the value to display in frontend.",
       type: {:or, [{:fun, 1}, nil]}
     ],
     class: [
@@ -26,19 +21,20 @@ defmodule Backpex.Metrics.Value do
   ]
 
   @moduledoc """
-  Value metrics display only a single value. This value is generated from the current index query by applying the given
-  aggregate function. The selected value is processed by the specified formatting function and output in the frontend.
+  Value metrics display only a single value. This value is computed from the items of the current index view with the
+  given aggregate. The value is processed by the specified formatting function and output in the frontend.
 
   ## Options
 
-  Any other key raises a configuration error when the index view loads.
-
   #{NimbleOptions.docs(@config_schema)}
+
+  The options of every metric, such as `:aggregate` and `:where`, are described in `Backpex.Metric`. Any other key
+  raises a configuration error when the index view loads.
 
   ## Example
 
-  In the following example we have a live resource `products` with a value `quantity`. We use the `select` option here
-  to pass an aggregate function that adds up the `quantity` value of all products currently active in the index view.
+  In the following example we have a live resource `products` with a value `quantity`. We use the `aggregate` option here
+  to add up the `quantity` value of all products currently active in the index view.
 
       @impl Backpex.LiveResource
       def metrics do
@@ -47,7 +43,7 @@ defmodule Backpex.Metrics.Value do
             module: Backpex.Metrics.Value,
             label: "In Stock",
             class: "w-1/3",
-            select: dynamic([i], sum(i.quantity)),
+            aggregate: {:sum, :quantity},
             format: fn value ->
               Integer.to_string(value) <> " Products"
             end
@@ -86,16 +82,6 @@ defmodule Backpex.Metrics.Value do
 
   @impl Backpex.Metric
   def config_schema, do: @config_schema
-
-  @doc """
-  Performs database select to query the value of the metric
-  """
-  @impl Backpex.Metric
-  def query(query, select, repo) do
-    query
-    |> select(^select)
-    |> repo.one()
-  end
 
   @doc """
   Formats the selected data to display in frontend.

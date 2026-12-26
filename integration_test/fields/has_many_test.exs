@@ -5,6 +5,7 @@ defmodule Backpex.Integration.Fields.HasManyTest do
 
   alias Backpex.Fields.HasMany
   alias Backpex.Test.Post
+  alias Backpex.Test.PostLive
   alias Backpex.Test.ProductShortLinksLive
   alias Backpex.Test.ShortLink
   alias Phoenix.LiveView.Socket
@@ -55,7 +56,10 @@ defmodule Backpex.Integration.Fields.HasManyTest do
       changeset =
         %Post{tags: []}
         |> Ecto.Changeset.change()
-        |> HasMany.before_changeset(%{"tags_select_all" => ""}, [], Repo, field(), %{form: form(%Post{tags: []}, "r")})
+        |> HasMany.before_changeset(%{"tags_select_all" => ""}, [], field(), %{
+          form: form(%Post{tags: []}, "r"),
+          live_resource: PostLive
+        })
 
       assert for(%{action: :update, data: tag} <- changeset.changes.tags, do: tag.name) == ["rust"]
     end
@@ -196,7 +200,7 @@ defmodule Backpex.Integration.Fields.HasManyTest do
       changeset =
         product
         |> Ecto.Changeset.change()
-        |> HasMany.before_changeset(%{"short_links" => ["", other_link.short_key]}, [], Repo, field, assigns)
+        |> HasMany.before_changeset(%{"short_links" => ["", other_link.short_key]}, [], field, assigns)
 
       assert [%{action: :update, data: %ShortLink{short_key: short_key}} | _rest] =
                Enum.filter(changeset.changes.short_links, &(&1.action == :update))
@@ -253,7 +257,7 @@ defmodule Backpex.Integration.Fields.HasManyTest do
       name: :tags,
       field: field,
       field_options: field_options,
-      live_resource: Backpex.Test.PostLive,
+      live_resource: PostLive,
       form: form
     }
 

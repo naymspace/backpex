@@ -1,16 +1,24 @@
 defmodule Backpex.HTML.ResourceTest do
   use ExUnit.Case, async: true
 
+  import Backpex.Expr, only: [expr: 1]
   import Phoenix.LiveViewTest
 
   alias Backpex.Filters.Select
   alias Backpex.HTML.Resource
   alias Plug.Conn.Query
 
+  defmodule NoTypesAdapter do
+    @moduledoc false
+    # An adapter that doesn't know the fields.
+    def describe(_path, _live_resource), do: %Backpex.Adapter.Description{}
+  end
+
   defmodule ContextLive do
     @moduledoc false
     def translate({msg, _opts}), do: msg
     def config(:full_text_search), do: nil
+    def config(:adapter), do: NoTypesAdapter
   end
 
   defmodule MarkerFilter do
@@ -19,9 +27,9 @@ defmodule Backpex.HTML.ResourceTest do
 
     def label, do: "Marker"
 
-    def type(_assigns), do: :string
+    def type(_filter, _assigns), do: :string
 
-    def changeset(changeset, _field, _assigns), do: changeset
+    def changeset(changeset, _filter, _assigns), do: changeset
 
     def render_form(assigns) do
       ~H"""
@@ -56,6 +64,33 @@ defmodule Backpex.HTML.ResourceTest do
 
       assert html =~ ~s(<span id="marker">assigns</span>)
     end
+
+    test "renders a generic filter with the options of its configuration" do
+      status = %{
+        module: Select,
+        label: "Status",
+        prompt: "Any status",
+        options: fn assigns -> assigns.status_options end
+      }
+
+      html =
+        render_component(&Resource.resource_filters/1,
+          live_resource: ContextLive,
+          search_placeholder: "Search",
+          filters: [status: status],
+          query_options: %{filters: %{"status" => "closed"}},
+          filter_values: %{status: "closed"},
+          backpex_context: %{status_options: [{"Open", "open"}, {"Closed", "closed"}]}
+        )
+
+      document = LazyHTML.from_fragment(html)
+
+      assert document |> LazyHTML.query("[role=option]") |> LazyHTML.attribute("data-value") == ["open", "closed"]
+      assert document |> LazyHTML.query("[role=option][aria-selected=true]") |> LazyHTML.text() =~ "Closed"
+      assert document |> LazyHTML.query("[data-part=placeholder]") |> LazyHTML.text() =~ "Any status"
+      # The badge of the applied filter shows the label of the selected option.
+      assert html =~ ~r/Status.*Closed/s
+    end
   end
 
   defmodule BooleanFilter do
@@ -68,8 +103,8 @@ defmodule Backpex.HTML.ResourceTest do
     @impl Backpex.Filters.Boolean
     def options(_assigns) do
       [
-        %{label: "Published", key: "published", predicate: dynamic([x], x.published)},
-        %{label: "Not published", key: "not_published", predicate: dynamic([x], not x.published)}
+        %{label: "Published", key: "published", predicate: expr(published == true)},
+        %{label: "Not published", key: "not_published", predicate: expr(published == false)}
       ]
     end
   end
@@ -101,7 +136,7 @@ defmodule Backpex.HTML.ResourceTest do
 
   defmodule SelectFilter do
     @moduledoc false
-    use Backpex.Filters.Select
+    use Select
 
     @impl Backpex.Filter
     def label, do: "Category"
@@ -114,12 +149,19 @@ defmodule Backpex.HTML.ResourceTest do
   end
 
   describe "resource_filters/1 with filter values from the URL or persisted filters" do
-    @filters [
-      published: %{module: BooleanFilter},
-      user_id: %{module: MultiSelectFilter},
-      likes: %{module: RangeFilter},
-      category: %{module: SelectFilter}
-    ]
+    # The index view validates the filters, which puts the callbacks of the filter modules as the defaults of their
+    # options.
+    defp filters do
+      Enum.map(
+        [
+          published: %{module: BooleanFilter},
+          user_id: %{module: MultiSelectFilter},
+          likes: %{module: RangeFilter},
+          category: %{module: SelectFilter}
+        ],
+        &Backpex.Filter.validate_config!(&1, ContextLive)
+      )
+    end
 
     @wrong_shapes [
       %{"published" => "published"},
@@ -133,7 +175,7 @@ defmodule Backpex.HTML.ResourceTest do
     ]
 
     defp render_filters(raw_filters, opts \\ []) do
-      changeset = Backpex.FilterValidation.build_changeset(raw_filters, @filters, %{})
+      changeset = Backpex.FilterValidation.build_changeset(raw_filters, filters(), %{})
 
       form_assigns =
         if Keyword.get(opts, :filter_form, true),
@@ -148,7 +190,7 @@ defmodule Backpex.HTML.ResourceTest do
         [
           live_resource: ContextLive,
           search_placeholder: "Search",
-          filters: @filters,
+          filters: filters(),
           query_options: %{filters: raw_filters},
           filter_values: Backpex.FilterValidation.valid_values(changeset)
         ] ++ form_assigns
@@ -226,6 +268,7 @@ defmodule Backpex.HTML.ResourceTest do
 
   defmodule ShowPanelLive do
     @moduledoc false
+    def config(:adapter), do: Backpex.Adapters.Ecto
     def config(:primary_key), do: :id
 
     def can?(assigns, :edit, _item) do

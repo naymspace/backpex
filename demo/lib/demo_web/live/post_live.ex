@@ -11,23 +11,31 @@ defmodule DemoWeb.PostLive do
     persist: [:order, :filters, :columns, :metrics],
     context_assigns: []
 
+  import Backpex.Expr, only: [expr: 1]
   import Ecto.Query, warn: false
 
   alias Backpex.LiveResource
   alias Backpex.Metrics.Value
   alias Backpex.Router
+  alias Demo.Post
+  alias Demo.Repo
   alias DemoWeb.CategoryLive
-  alias DemoWeb.Filters.DateTimeRange
   alias DemoWeb.Filters.PostCategorySelect
-  alias DemoWeb.Filters.PostLikeRange
-  alias DemoWeb.Filters.PostPublished
-  alias DemoWeb.Filters.PostUserMultiSelect
   alias DemoWeb.Layouts
   alias DemoWeb.TagLive
   alias DemoWeb.UserLive
 
   @impl LiveResource
   def layout(_assigns), do: {Layouts, :admin}
+
+  @impl LiveResource
+  def computed(_assigns), do: [show_likes: expr(likes > 0)]
+
+  # The author field shows, sorts by and searches the full name of the user, and its options get it, too.
+  @impl LiveResource
+  def load(_assigns) do
+    [user: Backpex.Query.related(computed: [full_name: expr(concat([first_name, last_name], " "))])]
+  end
 
   @impl LiveResource
   def singular_name, do: "Post"
@@ -43,12 +51,15 @@ defmodule DemoWeb.PostLive do
         label: "Category"
       },
       user_id: %{
-        module: PostUserMultiSelect,
-        label: "Users"
+        module: Backpex.Filters.MultiSelect,
+        label: "Users",
+        prompt: "Select users ...",
+        options: &user_options/1
       },
       likes: %{
-        module: PostLikeRange,
+        module: Backpex.Filters.Range,
         label: "Likes",
+        type: :number,
         presets: [
           %{
             label: "Over 100",
@@ -61,8 +72,9 @@ defmodule DemoWeb.PostLive do
         ]
       },
       inserted_at: %{
-        module: DateTimeRange,
+        module: Backpex.Filters.Range,
         label: "Created at",
+        type: :datetime,
         presets: [
           %{
             label: "Last 7 Days",
@@ -94,8 +106,12 @@ defmodule DemoWeb.PostLive do
         ]
       },
       published: %{
-        module: PostPublished,
+        module: Backpex.Filters.Boolean,
         label: "Published?",
+        options: [
+          %{label: "Published", key: "published", predicate: expr(published == true)},
+          %{label: "Not published", key: "not_published", predicate: expr(published == false)}
+        ],
         default: ["published"],
         presets: [
           %{
@@ -113,6 +129,16 @@ defmodule DemoWeb.PostLive do
         ]
       }
     ]
+  end
+
+  defp user_options(_assigns) do
+    query =
+      from p in Post,
+        join: u in assoc(p, :user),
+        distinct: p.user_id,
+        select: {fragment("? || ' ' || ?", u.first_name, u.last_name), u.id}
+
+    Repo.all(query)
   end
 
   @impl LiveResource
@@ -139,7 +165,6 @@ defmodule DemoWeb.PostLive do
       show_likes: %{
         module: Backpex.Fields.Boolean,
         label: "Show likes",
-        select: dynamic([post: p], fragment("? > 0", p.likes)),
         except: [:index, :show]
       },
       likes: %{
@@ -171,14 +196,7 @@ defmodule DemoWeb.PostLive do
         label: "Author",
         prompt: "Please select an author",
         display_field: :full_name,
-        select: dynamic([user: u], fragment("concat(?, ' ', ?)", u.first_name, u.last_name)),
-        options_query: fn query, _assigns ->
-          query
-          |> where([user], is_nil(user.deleted_at))
-          |> select_merge([user], %{
-            full_name: fragment("concat(?, ' ', ?)", user.first_name, user.last_name)
-          })
-        end,
+        options_filter: expr(is_nil(deleted_at)),
         index_editable: true,
         searchable: true,
         # Searches the authors on the server and loads 5 at a time, as an app with many users would.
@@ -191,8 +209,7 @@ defmodule DemoWeb.PostLive do
         label: "Category",
         display_field: :name,
         searchable: true,
-        live_resource: CategoryLive,
-        custom_alias: :custom_category
+        live_resource: CategoryLive
       },
       tags: %{
         module: Backpex.Fields.HasMany,
@@ -229,7 +246,7 @@ defmodule DemoWeb.PostLive do
         module: Value,
         label: "Total likes",
         class: "lg:w-1/4",
-        select: dynamic([p], sum(p.likes)),
+        aggregate: {:sum, :likes},
         format: fn value ->
           Integer.to_string(value) <> " likes"
         end
@@ -238,7 +255,8 @@ defmodule DemoWeb.PostLive do
         module: Value,
         label: "Published Posts",
         class: "lg:w-1/4",
-        select: dynamic([p], count(fragment("CASE WHEN ? = TRUE THEN 1 ELSE NULL END", p.published))),
+        aggregate: :count,
+        where: [published: true],
         format: fn value ->
           Integer.to_string(value)
         end

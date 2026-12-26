@@ -7,6 +7,7 @@ defmodule Backpex.Integration.Fields.HasManyThroughTest do
   alias Backpex.Fields.HasManyThrough
   alias Backpex.Test.Repo
   alias Backpex.Test.User
+  alias Backpex.Test.UserRelationOptionsLive
   alias Backpex.Test.UsersAddresses
   alias Phoenix.LiveView.Socket
 
@@ -87,6 +88,39 @@ defmodule Backpex.Integration.Fields.HasManyThroughTest do
       |> assert_has("#resource-form p.text-error", text: "is invalid", exact: true)
 
       assert linked_addresses(user) == []
+    end
+
+    # A crafted client can submit any params.
+    test "refuses a submitted value that is no id" do
+      live_resource = UserRelationOptionsLive
+      assigns = %{live_resource: live_resource, live_action: :edit}
+      fields = Backpex.LiveResource.fields(live_resource, :edit, assigns)
+      attrs = %{"users_addresses" => %{"0" => %{"address_id" => %{"id" => "1"}}}}
+
+      changeset =
+        :user
+        |> insert()
+        |> Repo.preload(:users_addresses)
+        |> Ecto.Changeset.change()
+        |> HasManyThrough.before_changeset(attrs, [], {:addresses, fields[:addresses]}, assigns)
+
+      assert [{_field, {"is invalid", [validation: :inclusion]}}] = changeset.errors
+    end
+
+    # A custom type of the key may load ids as structs with a text form, here an `URI` of the UUID.
+    test "keeps a linked child that is no option when its stored id is no string", %{american: american} do
+      live_resource = UserRelationOptionsLive
+      assigns = %{live_resource: live_resource, live_action: :edit}
+      fields = Backpex.LiveResource.fields(live_resource, :edit, assigns)
+      attrs = %{"users_addresses" => %{"0" => %{"address_id" => to_string(american.id)}}}
+      user = %User{users_addresses: [%UsersAddresses{address_id: URI.new!(american.id)}]}
+
+      changeset =
+        user
+        |> Ecto.Changeset.change()
+        |> HasManyThrough.before_changeset(attrs, [], {:addresses, fields[:addresses]}, assigns)
+
+      assert changeset.errors == []
     end
 
     test "links a child that is an option", %{conn: conn, german: german} do

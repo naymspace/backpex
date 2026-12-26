@@ -1,9 +1,12 @@
 defmodule Backpex.Fields.OptionsQuery do
   @moduledoc false
-  # What the relation fields share to load their options and to check submitted values against their `options_query`.
+  # What the relation fields share to load their options and to check submitted values against them. The options are the
+  # items of `Backpex.Resource.options_query/3`.
+  #
+  # The assigns hold the `:field`, its `:field_options` and the `:live_resource`, and are passed to the functions of the
+  # field that limit its options, e.g. its `options_filter`.
 
-  import Ecto.Query
-
+  alias Backpex.Resource
   alias Phoenix.HTML.Form
 
   @default_query_limit 10
@@ -55,7 +58,7 @@ defmodule Backpex.Fields.OptionsQuery do
   end
 
   @doc """
-  Loads the options of the options query as `{label, value}` tuples.
+  Loads the options of the field as `{label, value}` tuples.
 
   These criteria limit the options:
 
@@ -63,34 +66,40 @@ defmodule Backpex.Fields.OptionsQuery do
       blank.
     * `:ids` - only the options whose `:value` is one of these values.
     * `:offset` and `:limit` - skip and limit the options. Ignored if they are `nil`. The pages follow the order of the
-      options query, so an options query without an order may return pages that overlap or skip options.
+      options, so options without an order may return pages that overlap or skip options.
 
   The `opts` tell how the field reads its options:
 
-    * `:repo` - the repo that loads them.
-    * `:queryable` - the schema of the options.
     * `:label` and `:value` - the fields of an option that are its label and value.
-    * `:search_by` - a field of the first binding or a `dynamic` expression that `:search` is matched against. A
-      field that is no column of `:queryable`, e.g. a virtual field the query fills with `select_merge`, is matched
-      in the result of the query.
+    * `:search_by` - the field or computed value of an option that `:search` is matched against.
   """
-  def list(query, criteria, opts) do
-    query
+  def list(assigns, criteria, opts) do
+    assigns
     |> all(criteria, opts)
     |> Enum.map(&to_option(&1, opts))
   end
 
   @doc """
+  Loads all options of many assigns at once, e.g. of every row of the index view. Takes a map of keys to assigns and
+  returns a map of the same keys to the options. Equal options are loaded only once.
+  """
+  def list_by_key(assigns_by_key, _opts) when assigns_by_key == %{}, do: %{}
+
+  def list_by_key(assigns_by_key, opts) do
+    [%{field: field, live_resource: live_resource} | _rest] = Map.values(assigns_by_key)
+    {:ok, records_by_key} = Resource.list_options_by_key(field, [], assigns_by_key, live_resource)
+
+    Map.new(records_by_key, fn {key, records} -> {key, Enum.map(records, &to_option(&1, opts))} end)
+  end
+
+  @doc """
   Loads the records of the options that `list/3` returns.
   """
-  def all(query, criteria, opts) do
-    {offset, limit} = {criteria[:offset], criteria[:limit]}
+  def all(%{field: field, live_resource: live_resource} = assigns, criteria, opts) do
+    criteria = Keyword.merge(criteria, key: opts[:value], search_by: opts[:search_by])
+    {:ok, records} = Resource.list_options(field, criteria, assigns, live_resource)
 
-    query
-    |> filter(criteria, opts)
-    |> maybe_offset(offset)
-    |> maybe_limit(limit)
-    |> opts[:repo].all()
+    records
   end
 
   @doc """
@@ -103,8 +112,8 @@ defmodule Backpex.Fields.OptionsQuery do
 
   It loads one option more than the page holds instead of counting the options.
   """
-  def page(query, criteria, opts) do
-    {records, more} = page_records(query, criteria, opts)
+  def page(assigns, criteria, opts) do
+    {records, more} = page_records(assigns, criteria, opts)
 
     {Enum.map(records, &to_option(&1, opts)), more}
   end
@@ -112,13 +121,13 @@ defmodule Backpex.Fields.OptionsQuery do
   @doc """
   Loads the records of the options that `page/3` returns and tells whether more options follow.
   """
-  def page_records(query, criteria, opts) do
+  def page_records(assigns, criteria, opts) do
     case criteria[:limit] do
       nil ->
-        {all(query, criteria, opts), false}
+        {all(assigns, criteria, opts), false}
 
       limit ->
-        records = all(query, Keyword.put(criteria, :limit, limit + 1), opts)
+        records = all(assigns, Keyword.put(criteria, :limit, limit + 1), opts)
 
         {Enum.take(records, limit), length(records) > limit}
     end
@@ -128,7 +137,7 @@ defmodule Backpex.Fields.OptionsQuery do
   Assigns a page of options with `page_records/3`: the records as `:option_records`, them as options as `:options` and
   whether more follow as `:show_more`. `opts_fun` returns the `opts` of `list/3` for the assigns.
 
-  The page holds the options of the assigns' `:options_base_query` that match their `:search_input`, from their
+  The page holds the options that match the `:search_input` of the assigns, from their
   `:offset` on, and follows `previous_records`, e.g. the records of the pages before with "Show more". Without server
   search it holds every option.
   """
@@ -137,7 +146,7 @@ defmodule Backpex.Fields.OptionsQuery do
     opts = opts_fun.(assigns)
     criteria = [search: search_input, offset: offset, limit: page_limit(field_options)]
 
-    {records, show_more} = page_records(assigns.options_base_query, criteria, opts)
+    {records, show_more} = page_records(assigns, criteria, opts)
     records = previous_records ++ records
 
     Phoenix.Component.assign(socket,
@@ -187,7 +196,7 @@ defmodule Backpex.Fields.OptionsQuery do
   end
 
   defp searching?(%{assigns: assigns}) do
-    server_search?(assigns.field_options) and Map.has_key?(assigns, :options_base_query) and
+    server_search?(assigns.field_options) and Map.has_key?(assigns, :options_key) and
       Map.has_key?(assigns, :option_records)
   end
 
@@ -199,71 +208,20 @@ defmodule Backpex.Fields.OptionsQuery do
   end
 
   @doc """
-  Counts the options `list/3` returns for the criteria, ignoring `:offset` and `:limit`.
+  Counts all options of the field.
   """
-  def count(query, criteria, opts) do
-    query
-    |> filter(criteria, opts)
-    |> subquery()
-    |> opts[:repo].aggregate(:count)
+  def count(%{field: field, live_resource: live_resource} = assigns) do
+    {:ok, count} = Resource.count_options(field, [], assigns, live_resource)
+
+    count
   end
 
-  defp filter(query, criteria, opts) do
-    query
-    |> maybe_with_ids(criteria[:ids], opts)
-    |> maybe_search(criteria[:search], opts)
-  end
-
-  defp maybe_with_ids(query, nil, _opts), do: query
-  defp maybe_with_ids(query, ids, opts), do: with_ids(query, opts[:queryable], opts[:value], ids)
-
-  defp maybe_search(query, nil, _opts), do: query
-
-  defp maybe_search(query, search, opts) do
-    if String.trim(search) == "" do
-      query
-    else
-      search = Backpex.Adapters.Ecto.search_pattern(search)
-
-      case opts[:search_by] do
-        %Ecto.Query.DynamicExpr{} = expression -> where(query, ^dynamic(ilike(^expression, ^search)))
-        field -> search_field(query, field, search, opts)
-      end
-    end
-  end
-
-  defp search_field(query, field, search, opts) do
-    if column?(opts[:queryable], field),
-      do: where(query, [option], ilike(field(option, ^field), ^search)),
-      else: search_selected(query, field, search, opts[:value])
-  end
-
-  # A field that is no column, e.g. a virtual field the options query fills with `select_merge`, exists only in the
-  # result of the options query. So it is searched in the options query as a subquery, which keeps the order, the
-  # preloads and the select of the options query.
-  defp search_selected(query, field, search, key) do
-    matching_keys =
-      from(option in (query |> exclude(:preload) |> exclude(:order_by) |> subquery()),
-        where: ilike(field(option, ^field), ^search),
-        select: field(option, ^key)
-      )
-
-    where(query, [option], field(option, ^key) in subquery(matching_keys))
-  end
-
-  defp column?({_source, schema}, field), do: column?(schema, field)
-
-  defp column?(schema, field) when is_atom(schema) do
-    if function_exported?(schema, :__schema__, 1), do: field in schema.__schema__(:query_fields), else: true
-  end
-
-  defp column?(_queryable, _field), do: true
-
-  defp maybe_offset(query, nil), do: query
-  defp maybe_offset(query, offset), do: offset(query, ^offset)
-
-  defp maybe_limit(query, nil), do: query
-  defp maybe_limit(query, limit), do: limit(query, ^limit)
+  @doc """
+  Returns a term that changes whenever the options of the field may change, e.g. because its options depend on a value
+  of the form. The components keep it as `:options_key` to load the options again only then.
+  """
+  def key(%{field: field, live_resource: live_resource} = assigns),
+    do: Resource.options_key(field, assigns, live_resource)
 
   @doc """
   Puts a form of the submitted attrs into the assigns the options query receives.
@@ -279,48 +237,16 @@ defmodule Backpex.Fields.OptionsQuery do
   def put_submitted_form(assigns, _changeset, _attrs), do: assigns
 
   @doc """
-  Casts a submitted id to the type of the `key` of the options. A client can submit anything as an id, and the database
-  raises for a value that is none, so a `:binary_id` has to be a UUID, as which the SQL adapters of Ecto store it.
+  Tells whether a submitted value is the stored value `stored`.
+
+  The form renders a stored value as a string, so the client submits it the same way. A value in any other spelling,
+  e.g. with a leading zero, counts as another value and has to be an option.
   """
-  def cast_id({_source, schema}, key, value), do: cast_id(schema, key, value)
+  def same_value?(nil = _stored, _value), do: false
 
-  def cast_id(schema, key, value) do
-    case schema.__schema__(:type, key) do
-      :binary_id -> Ecto.UUID.cast(value)
-      type -> Ecto.Type.cast(type, value)
-    end
+  def same_value?(stored, value) when is_binary(value) or is_integer(value) do
+    to_string(stored) == to_string(value)
   end
 
-  @doc """
-  Casts submitted ids with `cast_id/3` and leaves out the ones that are no id.
-  """
-  def cast_ids(queryable, key, values) do
-    Enum.flat_map(values, fn value ->
-      case cast_id(queryable, key, value) do
-        {:ok, nil} -> []
-        {:ok, id} -> [id]
-        _no_id -> []
-      end
-    end)
-  end
-
-  @doc """
-  Limits the options query to the options whose `key` is one of the given ids.
-
-  The database applies a `where` before `limit` and `offset`, so a query with one of them keeps them in a subquery.
-  Otherwise a record the select doesn't offer would count as an option.
-  """
-  def with_ids(%Ecto.Query{limit: nil, offset: nil} = query, _queryable, key, ids) do
-    where(query, [option], field(option, ^key) in ^ids)
-  end
-
-  def with_ids(query, queryable, key, ids) do
-    option_ids =
-      query
-      |> exclude(:select)
-      |> exclude(:preload)
-      |> select([option], field(option, ^key))
-
-    where(queryable, [option], field(option, ^key) in ^ids and field(option, ^key) in subquery(option_ids))
-  end
+  def same_value?(_stored, _value), do: false
 end

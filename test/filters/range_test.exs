@@ -1,9 +1,10 @@
 defmodule Backpex.Filters.RangeTest do
   use ExUnit.Case, async: true
 
-  import Ecto.Query
+  import Backpex.Expr, only: [expr: 1]
 
   alias Backpex.Filters.Range, as: RangeFilter
+  alias Backpex.Test.NotLoadedLiveResource
 
   doctest RangeFilter
 
@@ -19,7 +20,43 @@ defmodule Backpex.Filters.RangeTest do
     end
   end
 
+  defmodule LikeRange do
+    use Backpex.Filters.Range
+
+    @impl Backpex.Filters.Range
+    def type, do: :number
+
+    @impl Backpex.Filter
+    def label, do: "Likes"
+  end
+
+  describe "condition/3 with :number type" do
+    test "returns nil when both start and end are empty" do
+      assert RangeFilter.condition({:price, %{type: :number}}, %{"start" => "", "end" => ""}, %{}) == nil
+    end
+
+    test "keeps the items from the start when only start is provided" do
+      assert RangeFilter.condition({:price, %{type: :number}}, %{"start" => "10", "end" => ""}, %{}) ==
+               expr(price >= 10)
+    end
+
+    test "keeps the items up to the end when only end is provided" do
+      assert RangeFilter.condition({:price, %{type: :number}}, %{"start" => "", "end" => "100"}, %{}) ==
+               expr(price <= 100)
+    end
+
+    test "keeps the items between start and end when both are provided" do
+      assert RangeFilter.condition({:price, %{type: :number}}, %{"start" => "10", "end" => "99.5"}, %{}) ==
+               expr(price >= 10 and price <= 99.5)
+    end
+
+    test "returns nil for a value without start and end" do
+      assert RangeFilter.condition({:price, %{type: :number}}, %{}, %{}) == nil
+    end
+  end
+
   defmodule TestLiveResource do
+    def config(:adapter), do: Backpex.Adapters.Ecto
     def adapter_config(:schema), do: TestItem
   end
 
@@ -33,248 +70,93 @@ defmodule Backpex.Filters.RangeTest do
     def label, do: "Quantity"
   end
 
-  # Ecto casts query params while planning, so planning is enough to find values
-  # that the database adapter would never receive.
-  defmodule PlannerAdapter do
-    def dumpers(_primitive, type), do: [type]
-  end
-
   @assigns %{live_resource: TestLiveResource}
-
-  defp plan(query), do: Ecto.Query.Planner.plan(query, :all, PlannerAdapter)
 
   defp number_changeset(field, value, assigns) do
     {%{}, %{field => :map}}
     |> Ecto.Changeset.cast(%{field => value}, [field])
-    |> RangeFilter.changeset(field, :number, assigns)
+    |> RangeFilter.changeset({field, %{type: :number}}, assigns)
   end
 
-  describe "query/5 with :number type" do
-    test "returns original query when both start and end are empty" do
-      base_query = from(TestItem)
-
-      query = RangeFilter.query(base_query, :number, :price, %{"start" => "", "end" => ""}, %{})
-
-      assert query == base_query
+  describe "condition/3 with :date type" do
+    test "returns nil when both start and end are empty" do
+      assert RangeFilter.condition({:created_at, %{type: :date}}, %{"start" => "", "end" => ""}, %{}) == nil
     end
 
-    test "applies >= condition when only start is provided" do
-      base_query = from(TestItem)
-
-      query = RangeFilter.query(base_query, :number, :price, %{"start" => "10", "end" => ""}, %{})
-
-      assert [%{expr: where_expr}] = query.wheres
-      assert match?({:>=, _, _}, where_expr)
+    test "keeps the items from a valid start date" do
+      assert RangeFilter.condition({:created_at, %{type: :date}}, %{"start" => "2024-01-01", "end" => ""}, %{}) ==
+               expr(created_at >= "2024-01-01")
     end
 
-    test "applies <= condition when only end is provided" do
-      base_query = from(TestItem)
-
-      query = RangeFilter.query(base_query, :number, :price, %{"start" => "", "end" => "100"}, %{})
-
-      assert [%{expr: where_expr}] = query.wheres
-      assert match?({:<=, _, _}, where_expr)
+    test "keeps the items up to a valid end date" do
+      assert RangeFilter.condition({:created_at, %{type: :date}}, %{"start" => "", "end" => "2024-12-31"}, %{}) ==
+               expr(created_at <= "2024-12-31")
     end
 
-    test "applies between condition when both start and end are provided" do
-      base_query = from(TestItem)
+    test "returns nil for an invalid date format" do
+      value = %{"start" => "not-a-date", "end" => "also-not-a-date"}
 
-      query = RangeFilter.query(base_query, :number, :price, %{"start" => "10", "end" => "100"}, %{})
-
-      assert [%{expr: where_expr}] = query.wheres
-      # Should be an AND of >= and <=
-      assert match?({:and, _, _}, where_expr)
+      assert RangeFilter.condition({:created_at, %{type: :date}}, value, %{}) == nil
     end
   end
 
-  describe "query/5 with :number type on an integer field" do
-    test "does not pass decimal values to the query" do
-      base_query = from(TestItem)
-
+  describe "condition/3 with :number type on an integer field" do
+    test "ignores decimal boundaries" do
       for value <- ["1.5", "5.0", "1e2"] do
-        query = RangeFilter.query(base_query, :number, :quantity, %{"start" => value, "end" => "10"}, @assigns)
-
-        assert [%{expr: where_expr, params: [{10, _type}]}] = query.wheres
-        assert match?({:<=, _, _}, where_expr)
-        assert {%Ecto.Query{}, _params, _key} = plan(query)
+        assert RangeFilter.condition({:quantity, %{type: :number}}, %{"start" => value, "end" => "10"}, @assigns) ==
+                 expr(quantity <= 10)
       end
     end
 
-    test "passes integer values to the query" do
-      base_query = from(TestItem)
-
-      query = RangeFilter.query(base_query, :number, :quantity, %{"start" => "2", "end" => "10"}, @assigns)
-
-      assert [%{params: [{2, _start_type}, {10, _end_type}]}] = query.wheres
-      assert {%Ecto.Query{}, _params, _key} = plan(query)
-    end
-
-    # PostgreSQL would take the type of the parameter from the column, which can't hold the value.
-    test "compares with a bigint if a value is beyond the range of an integer" do
-      params = %{"start" => "-3000000000", "end" => "100000000000000000000"}
-      base_query = from(TestItem)
-
-      query = RangeFilter.query(base_query, :number, :quantity, params, @assigns)
-
-      assert [start_where, end_where] = query.wheres
-      assert Macro.to_string(start_where.expr) == "&0.quantity() >= type(^0, :integer)"
-      assert start_where.params == [{-3_000_000_000, :integer}]
-      assert Macro.to_string(end_where.expr) == "&0.quantity() <= type(^0, :integer)"
-      assert end_where.params == [{9_223_372_036_854_775_807, :integer}]
+    test "keeps integer boundaries" do
+      assert RangeFilter.condition({:quantity, %{type: :number}}, %{"start" => "2", "end" => "10"}, @assigns) ==
+               expr(quantity >= 2 and quantity <= 10)
     end
   end
 
-  describe "filter validation and query on an integer field" do
+  describe "filter validation and condition on an integer field" do
     test "a decimal value is invalid and not applied to the query" do
-      filter_configs = [quantity: %{module: QuantityRange}]
+      filter_configs = [Backpex.Filter.validate_config!({:quantity, %{module: QuantityRange}}, __MODULE__)]
       params = %{"quantity" => %{"start" => "1.5", "end" => ""}}
 
       changeset = Backpex.FilterValidation.build_changeset(params, filter_configs, @assigns)
       filter_values = Backpex.FilterValidation.valid_values(changeset)
-      base_query = from(TestItem)
 
-      query = Backpex.Adapters.Ecto.apply_filters(base_query, filter_values, filter_configs, @assigns)
+      assigns =
+        Map.merge(@assigns, %{fields: [], filters: filter_configs, filter_values: filter_values, query_options: %{}})
+
+      query = TestLiveResource |> Backpex.Query.new(%{assigns: assigns}) |> Backpex.LiveResource.filter_query(assigns)
 
       assert changeset.errors == [quantity: {"has invalid start value", []}]
       assert filter_values == %{}
-      assert query.wheres == []
-      assert {%Ecto.Query{}, _params, _key} = plan(query)
+      assert query.filter == nil
     end
   end
 
-  describe "query/5 with :date type" do
-    test "returns original query when both start and end are empty" do
-      base_query = from(TestItem)
-
-      query = RangeFilter.query(base_query, :date, :created_at, %{"start" => "", "end" => ""}, %{})
-
-      assert query == base_query
+  describe "condition/3 with :datetime type" do
+    test "returns nil when both start and end are empty" do
+      assert RangeFilter.condition({:updated_at, %{type: :datetime}}, %{"start" => "", "end" => ""}, %{}) == nil
     end
 
-    test "applies >= condition for valid start date" do
-      base_query = from(TestItem)
-
-      query =
-        RangeFilter.query(base_query, :date, :created_at, %{"start" => "2024-01-01", "end" => ""}, %{})
-
-      assert [%{expr: where_expr}] = query.wheres
-      assert match?({:>=, _, _}, where_expr)
+    test "keeps the items from the start of the start date" do
+      assert RangeFilter.condition({:updated_at, %{type: :datetime}}, %{"start" => "2024-01-01", "end" => ""}, %{}) ==
+               expr(updated_at >= "2024-01-01T00:00:00+00:00")
     end
 
-    test "applies <= condition for valid end date" do
-      base_query = from(TestItem)
-
-      query =
-        RangeFilter.query(base_query, :date, :created_at, %{"start" => "", "end" => "2024-12-31"}, %{})
-
-      assert [%{expr: where_expr}] = query.wheres
-      assert match?({:<=, _, _}, where_expr)
-    end
-
-    test "returns original query for invalid date format" do
-      base_query = from(TestItem)
-
-      query =
-        RangeFilter.query(
-          base_query,
-          :date,
-          :created_at,
-          %{"start" => "not-a-date", "end" => "also-not-a-date"},
-          %{}
-        )
-
-      assert query == base_query
+    test "keeps the items up to the end of the end date" do
+      assert RangeFilter.condition({:updated_at, %{type: :datetime}}, %{"start" => "", "end" => "2024-12-31"}, %{}) ==
+               expr(updated_at <= "2024-12-31T23:59:59+00:00")
     end
   end
 
-  describe "query/5 with :datetime type" do
-    test "returns original query when both start and end are empty" do
-      base_query = from(TestItem)
+  test "is the condition of a filter module, with its type" do
+    filter = Backpex.Filter.validate_config!({:likes, %{module: LikeRange}}, __MODULE__)
 
-      query =
-        RangeFilter.query(base_query, :datetime, :updated_at, %{"start" => "", "end" => ""}, %{})
-
-      assert query == base_query
-    end
-
-    test "applies >= condition with T00:00:00 for start date" do
-      base_query = from(TestItem)
-
-      query =
-        RangeFilter.query(
-          base_query,
-          :datetime,
-          :updated_at,
-          %{"start" => "2024-01-01", "end" => ""},
-          %{}
-        )
-
-      assert [%{expr: where_expr, params: params}] = query.wheres
-      assert match?({:>=, _, _}, where_expr)
-
-      # The datetime should have T00:00:00+00:00 appended
-      assert Enum.any?(params, fn {val, _type} ->
-               String.contains?(to_string(val), "T00:00:00")
-             end)
-    end
-
-    test "applies <= condition with T23:59:59 for end date" do
-      base_query = from(TestItem)
-
-      query =
-        RangeFilter.query(
-          base_query,
-          :datetime,
-          :updated_at,
-          %{"start" => "", "end" => "2024-12-31"},
-          %{}
-        )
-
-      assert [%{expr: where_expr, params: params}] = query.wheres
-      assert match?({:<=, _, _}, where_expr)
-
-      # The datetime should have T23:59:59+00:00 appended
-      assert Enum.any?(params, fn {val, _type} ->
-               String.contains?(to_string(val), "T23:59:59")
-             end)
-    end
-  end
-
-  describe "do_query/3" do
-    test "returns original query when both values are nil" do
-      base_query = from(TestItem)
-
-      query = RangeFilter.do_query({nil, nil}, base_query, :price)
-
-      assert query == base_query
-    end
-
-    test "applies >= condition when only start is provided" do
-      base_query = from(TestItem)
-
-      query = RangeFilter.do_query({10, nil}, base_query, :price)
-
-      assert [%{expr: where_expr}] = query.wheres
-      assert match?({:>=, _, _}, where_expr)
-    end
-
-    test "applies <= condition when only end is provided" do
-      base_query = from(TestItem)
-
-      query = RangeFilter.do_query({nil, 100}, base_query, :price)
-
-      assert [%{expr: where_expr}] = query.wheres
-      assert match?({:<=, _, _}, where_expr)
-    end
-
-    test "applies between condition when both are provided" do
-      base_query = from(TestItem)
-
-      query = RangeFilter.do_query({10, 100}, base_query, :price)
-
-      assert [%{expr: where_expr}] = query.wheres
-      assert match?({:and, _, _}, where_expr)
-    end
+    assert LikeRange.condition(
+             filter,
+             %{"start" => "5", "end" => ""},
+             %{}
+           ) == expr(likes >= 5)
   end
 
   describe "changeset/3 with :number type" do
@@ -283,7 +165,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{amount: :map}}
         |> Ecto.Changeset.cast(%{amount: %{"start" => "10", "end" => "100"}}, [:amount])
 
-      result = RangeFilter.changeset(changeset, :amount, :number)
+      result = RangeFilter.changeset(changeset, {:amount, %{type: :number}}, %{})
 
       assert result.valid?
     end
@@ -293,7 +175,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{amount: :map}}
         |> Ecto.Changeset.cast(%{amount: %{"start" => "10.5", "end" => "100.75"}}, [:amount])
 
-      result = RangeFilter.changeset(changeset, :amount, :number)
+      result = RangeFilter.changeset(changeset, {:amount, %{type: :number}}, %{})
 
       assert result.valid?
     end
@@ -308,6 +190,25 @@ defmodule Backpex.Filters.RangeTest do
       result = number_changeset(:quantity, %{"start" => "10", "end" => "100"}, @assigns)
 
       assert result.valid?
+    end
+
+    test "validate/3 checks the type of the field of the filter" do
+      assert {:error, [value: {"has invalid start value", []}]} =
+               RangeFilter.validate({:quantity, %{type: :number}}, %{"start" => "1.5", "end" => ""}, @assigns)
+
+      assert {:ok, %{"start" => "1.5"}} =
+               RangeFilter.validate({:price, %{type: :number}}, %{"start" => "1.5", "end" => ""}, @assigns)
+    end
+
+    test "returns error for a decimal value on an integer field of a LiveResource that is not loaded yet" do
+      :code.purge(NotLoadedLiveResource)
+      :code.delete(NotLoadedLiveResource)
+      :code.purge(NotLoadedLiveResource)
+      refute :code.is_loaded(NotLoadedLiveResource)
+
+      result = number_changeset(:quantity, %{"start" => "1.5", "end" => "100"}, %{live_resource: NotLoadedLiveResource})
+
+      refute result.valid?
     end
 
     for value <- ["1.5", "5.0", "1e2"] do
@@ -331,7 +232,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{amount: :map}}
         |> Ecto.Changeset.cast(%{amount: %{"start" => "not-a-number", "end" => "100"}}, [:amount])
 
-      result = RangeFilter.changeset(changeset, :amount, :number)
+      result = RangeFilter.changeset(changeset, {:amount, %{type: :number}}, %{})
 
       refute result.valid?
       assert Keyword.has_key?(result.errors, :amount)
@@ -342,7 +243,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{amount: :map}}
         |> Ecto.Changeset.cast(%{amount: %{"start" => "10", "end" => "abc"}}, [:amount])
 
-      result = RangeFilter.changeset(changeset, :amount, :number)
+      result = RangeFilter.changeset(changeset, {:amount, %{type: :number}}, %{})
 
       refute result.valid?
       assert Keyword.has_key?(result.errors, :amount)
@@ -353,7 +254,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{amount: :map}}
         |> Ecto.Changeset.cast(%{amount: %{"start" => "100", "end" => "10"}}, [:amount])
 
-      result = RangeFilter.changeset(changeset, :amount, :number)
+      result = RangeFilter.changeset(changeset, {:amount, %{type: :number}}, %{})
 
       refute result.valid?
       assert Keyword.has_key?(result.errors, :amount)
@@ -364,7 +265,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{amount: :map}}
         |> Ecto.Changeset.cast(%{amount: %{"start" => "10", "end" => ""}}, [:amount])
 
-      result = RangeFilter.changeset(changeset, :amount, :number)
+      result = RangeFilter.changeset(changeset, {:amount, %{type: :number}}, %{})
 
       assert result.valid?
     end
@@ -374,7 +275,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{amount: :map}}
         |> Ecto.Changeset.cast(%{amount: %{"start" => "", "end" => "100"}}, [:amount])
 
-      result = RangeFilter.changeset(changeset, :amount, :number)
+      result = RangeFilter.changeset(changeset, {:amount, %{type: :number}}, %{})
 
       assert result.valid?
     end
@@ -384,19 +285,33 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{amount: :map}}
         |> Ecto.Changeset.cast(%{amount: %{"start" => "", "end" => ""}}, [:amount])
 
-      result = RangeFilter.changeset(changeset, :amount, :number)
+      result = RangeFilter.changeset(changeset, {:amount, %{type: :number}}, %{})
 
       assert result.valid?
     end
   end
 
   describe "changeset/3 with :date type" do
+    test "validates a range of Date boundaries, as presets return them" do
+      changeset =
+        {%{}, %{date_range: :map}}
+        |> Ecto.Changeset.cast(%{date_range: %{"start" => ~D[2024-01-01], "end" => ~D[2024-12-31]}}, [:date_range])
+
+      assert RangeFilter.changeset(changeset, {:date_range, %{type: :date}}, %{}).valid?
+    end
+
+    test "leaves a value that is not a range to its type" do
+      changeset = {%{}, %{date_range: :string}} |> Ecto.Changeset.cast(%{date_range: "2024"}, [:date_range])
+
+      assert RangeFilter.changeset(changeset, {:date_range, %{type: :date}}, %{}).valid?
+    end
+
     test "validates valid date range" do
       changeset =
         {%{}, %{date_range: :map}}
         |> Ecto.Changeset.cast(%{date_range: %{"start" => "2024-01-01", "end" => "2024-12-31"}}, [:date_range])
 
-      result = RangeFilter.changeset(changeset, :date_range, :date)
+      result = RangeFilter.changeset(changeset, {:date_range, %{type: :date}}, %{})
 
       assert result.valid?
     end
@@ -406,7 +321,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{date_range: :map}}
         |> Ecto.Changeset.cast(%{date_range: %{"start" => "not-a-date", "end" => "2024-12-31"}}, [:date_range])
 
-      result = RangeFilter.changeset(changeset, :date_range, :date)
+      result = RangeFilter.changeset(changeset, {:date_range, %{type: :date}}, %{})
 
       refute result.valid?
       assert Keyword.has_key?(result.errors, :date_range)
@@ -417,7 +332,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{date_range: :map}}
         |> Ecto.Changeset.cast(%{date_range: %{"start" => "2024-01-01", "end" => "invalid"}}, [:date_range])
 
-      result = RangeFilter.changeset(changeset, :date_range, :date)
+      result = RangeFilter.changeset(changeset, {:date_range, %{type: :date}}, %{})
 
       refute result.valid?
       assert Keyword.has_key?(result.errors, :date_range)
@@ -428,7 +343,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{date_range: :map}}
         |> Ecto.Changeset.cast(%{date_range: %{"start" => "2024-12-31", "end" => "2024-01-01"}}, [:date_range])
 
-      result = RangeFilter.changeset(changeset, :date_range, :date)
+      result = RangeFilter.changeset(changeset, {:date_range, %{type: :date}}, %{})
 
       refute result.valid?
       assert Keyword.has_key?(result.errors, :date_range)
@@ -439,7 +354,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{date_range: :map}}
         |> Ecto.Changeset.cast(%{date_range: %{"start" => "2024-06-15", "end" => "2024-06-15"}}, [:date_range])
 
-      result = RangeFilter.changeset(changeset, :date_range, :date)
+      result = RangeFilter.changeset(changeset, {:date_range, %{type: :date}}, %{})
 
       assert result.valid?
     end
@@ -449,7 +364,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{date_range: :map}}
         |> Ecto.Changeset.cast(%{date_range: %{"start" => "2024-01-01", "end" => ""}}, [:date_range])
 
-      result = RangeFilter.changeset(changeset, :date_range, :date)
+      result = RangeFilter.changeset(changeset, {:date_range, %{type: :date}}, %{})
 
       assert result.valid?
     end
@@ -459,7 +374,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{date_range: :map}}
         |> Ecto.Changeset.cast(%{date_range: %{"start" => "", "end" => "2024-12-31"}}, [:date_range])
 
-      result = RangeFilter.changeset(changeset, :date_range, :date)
+      result = RangeFilter.changeset(changeset, {:date_range, %{type: :date}}, %{})
 
       assert result.valid?
     end
@@ -471,7 +386,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{datetime_range: :map}}
         |> Ecto.Changeset.cast(%{datetime_range: %{"start" => "2024-01-01", "end" => "2024-12-31"}}, [:datetime_range])
 
-      result = RangeFilter.changeset(changeset, :datetime_range, :datetime)
+      result = RangeFilter.changeset(changeset, {:datetime_range, %{type: :datetime}}, %{})
 
       assert result.valid?
     end
@@ -481,7 +396,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{datetime_range: :map}}
         |> Ecto.Changeset.cast(%{datetime_range: %{"start" => "invalid", "end" => "2024-12-31"}}, [:datetime_range])
 
-      result = RangeFilter.changeset(changeset, :datetime_range, :datetime)
+      result = RangeFilter.changeset(changeset, {:datetime_range, %{type: :datetime}}, %{})
 
       refute result.valid?
       assert Keyword.has_key?(result.errors, :datetime_range)
@@ -492,7 +407,7 @@ defmodule Backpex.Filters.RangeTest do
         {%{}, %{datetime_range: :map}}
         |> Ecto.Changeset.cast(%{datetime_range: %{"start" => "2024-12-31", "end" => "2024-01-01"}}, [:datetime_range])
 
-      result = RangeFilter.changeset(changeset, :datetime_range, :datetime)
+      result = RangeFilter.changeset(changeset, {:datetime_range, %{type: :datetime}}, %{})
 
       refute result.valid?
       assert Keyword.has_key?(result.errors, :datetime_range)

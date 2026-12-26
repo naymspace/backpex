@@ -4,6 +4,7 @@ defmodule Backpex.LiveResourceTest do
   import Ecto.Query
 
   alias Backpex.Adapters.Ecto, as: EctoAdapter
+  alias Backpex.Expr
   alias Backpex.ItemActions.Delete
   alias Backpex.LiveResource
   alias Backpex.LiveResource.Index
@@ -30,6 +31,8 @@ defmodule Backpex.LiveResourceTest do
   defmodule TestPostLive do
     @moduledoc false
     def adapter_config(:schema), do: Backpex.LiveResourceTest.TestPost
+    def config(:adapter), do: EctoAdapter
+    def config(:full_text_search), do: nil
     def config(:primary_key), do: :id
     def config(:order_nulls), do: :default
   end
@@ -37,13 +40,68 @@ defmodule Backpex.LiveResourceTest do
   defmodule NullsFirstPostLive do
     @moduledoc false
     def adapter_config(:schema), do: Backpex.LiveResourceTest.TestPost
+    def config(:adapter), do: EctoAdapter
+    def config(:full_text_search), do: nil
     def config(:primary_key), do: :id
     def config(:order_nulls), do: :first
+  end
+
+  defmodule SelectAdapter do
+    @moduledoc false
+    use Backpex.Adapter, field_config_schema: [select: [type: :any]], supports: :all
+  end
+
+  defmodule IndexFieldsPostLive do
+    @moduledoc false
+    def adapter_config(:schema), do: Backpex.LiveResourceTest.TestPost
+    def config(:adapter), do: EctoAdapter
+    def config(:full_text_search), do: nil
+    def config(:primary_key), do: :id
+    def config(:order_nulls), do: :default
+    def fields(:index, _assigns), do: [title: %{module: Backpex.Fields.Text, label: "Title", searchable: true}]
+  end
+
+  defmodule SelectFieldLive do
+    @moduledoc false
+    def config(:adapter), do: SelectAdapter
+    def fields, do: [title: %{module: Backpex.Fields.Text, label: "Title", select: dynamic([p], p.title)}]
+  end
+
+  defmodule StubSelectFieldLive do
+    @moduledoc false
+    def config(:adapter), do: Backpex.Test.StubAdapter
+    def fields, do: [title: %{module: Backpex.Fields.Text, label: "Title", select: dynamic([p], p.title)}]
   end
 
   defmodule AllContextLive do
     @moduledoc false
     def config(:context_assigns), do: :all
+  end
+
+  describe "field_ref/1" do
+    test "returns the value a field shows" do
+      belongs_to = %{module: Backpex.Fields.BelongsTo, display_field: :name}
+
+      assert LiveResource.field_ref({:title, %{module: Backpex.Fields.Text}}) == Expr.ref(:title)
+      assert LiveResource.field_ref({:author, belongs_to}) == Expr.ref([:author], :name)
+    end
+
+    test "takes the :display_field of a field module that implements no display_field/1" do
+      assert LiveResource.field_ref({:title, %{module: PlainField}}) == Expr.ref(:title)
+      assert LiveResource.field_ref({:title, %{module: PlainField, display_field: :name}}) == Expr.ref(:name)
+    end
+  end
+
+  describe "fields/3" do
+    test "accepts the field options of the adapter" do
+      assert [title: %{select: %Ecto.Query.DynamicExpr{}}] = LiveResource.fields(SelectFieldLive, :index, %{})
+    end
+
+    test "rejects field options the adapter doesn't add" do
+      assert_raise RuntimeError, ~r/unknown options \[:select\]/, fn ->
+        LiveResource.fields(StubSelectFieldLive, :index, %{})
+      end
+    end
   end
 
   defmodule ListContextLive do
@@ -109,79 +167,104 @@ defmodule Backpex.LiveResourceTest do
     end
   end
 
-  describe "build_criteria/1" do
-    defp order_criteria(live_resource, fields, order_by, init_order \\ %{by: :id, direction: :asc}) do
-      assigns = %{
-        live_resource: live_resource,
-        filters: [],
-        fields: fields,
-        init_order: init_order,
-        query_options: %{order_by: order_by, order_direction: :desc, page: 1, per_page: 15}
-      }
+  describe "default_attrs/3" do
+    test "puts the default of a field for a single associated item under the key the association is based on" do
+      fields = [
+        author: %{module: Backpex.Fields.BelongsTo, display_field: :name, default: fn _assigns -> 1 end},
+        title: %{module: Backpex.Fields.Text, default: fn assigns -> assigns.title end}
+      ]
 
-      assigns
-      |> LiveResource.build_criteria()
-      |> Keyword.fetch!(:order)
+      assert LiveResource.default_attrs(:new, fields, %{live_resource: TestPostLive, title: "Title"}) ==
+               %{author_id: 1, title: "Title"}
+    end
+  end
+
+  describe "index_query/2" do
+    defp index_query(live_resource, fields, order_by, init_order \\ %{by: :id, direction: :asc}) do
+      LiveResource.index_query(
+        %{
+          live_resource: live_resource,
+          live_action: :index,
+          filters: [],
+          fields: fields,
+          init_order: init_order,
+          query_options: %{order_by: order_by, order_direction: :desc, page: 1, per_page: 15}
+        },
+        fields
+      )
     end
 
-    test "builds an order criteria the adapter applies when ordering by a column that is not a declared field" do
-      # :id is the default init_order column, but a primary key is virtually never
-      # declared as a field. The order criteria must still reach the query.
-      fields = [{:title, %{module: Backpex.Fields.Text}}]
+    defp order_bys(query), do: query |> EctoAdapter.ecto_query() |> Map.fetch!(:order_bys) |> Enum.flat_map(& &1.expr)
 
-      assigns = %{
-        live_resource: TestPostLive,
-        filters: [],
-        fields: fields,
-        init_order: %{by: :id, direction: :asc},
-        query_options: %{order_by: :id, order_direction: :asc, page: 1, per_page: 15}
-      }
-
-      criteria = LiveResource.build_criteria(assigns)
-
+    test "index_query/1 has the index fields of the LiveResource, not the fields of a resource action" do
       query =
-        TestPost
-        |> from(as: ^EctoAdapter.name_by_schema(TestPost))
-        |> EctoAdapter.apply_criteria(criteria, fields)
+        LiveResource.index_query(%{
+          live_resource: IndexFieldsPostLive,
+          live_action: :resource_action,
+          filters: [],
+          fields: [file_name: %{module: Backpex.Fields.Text, label: "File name"}],
+          init_order: %{by: :id, direction: :asc},
+          query_options: %{order_by: :title, order_direction: :asc, page: 1, per_page: 15, search: "x"}
+        })
 
-      assert %{order_bys: [%{expr: [{:asc, order_expression}]}]} = query
+      assert query.sort == [{Expr.ref(:title), :asc}]
+      assert query.search.targets == [Expr.ref(:title)]
+    end
+
+    test "sorts by the init order when ordering by a column that is not a declared field" do
+      # :id is the default init_order column, but a primary key is virtually never declared as a field. The order must
+      # still reach the query.
+      query = index_query(TestPostLive, [{:title, %{module: Backpex.Fields.Text}}], :id)
+
+      assert query.sort == []
+      assert query.default_sort == [{Expr.ref(:id), :asc}]
+      assert [{:asc, order_expression}] = order_bys(query)
       assert Macro.to_string(order_expression) =~ "id"
     end
 
     test "orders by the primary key without NULLS FIRST/LAST" do
       fields = [{:id, %{module: Backpex.Fields.Text, order_nulls: :last}}, {:title, %{module: Backpex.Fields.Text}}]
 
-      assert %{by: :id, nulls: :default} = order_criteria(NullsFirstPostLive, fields, :id)
-      assert %{by: :id, field_name: nil, nulls: :default} = order_criteria(NullsFirstPostLive, fields, :unknown)
+      query = index_query(NullsFirstPostLive, fields, :id)
+      assert query.sort == [{Expr.ref(:id), :desc_nulls_last}]
+      assert [{:desc, _id}] = order_bys(query)
+
+      query = index_query(NullsFirstPostLive, fields, :unknown)
+      assert query.default_sort == [{Expr.ref(:id), :asc_nulls_first}]
+      assert [{:asc, _id}] = order_bys(query)
     end
 
     test "uses the order_nulls option of the live resource" do
       fields = [{:title, %{module: Backpex.Fields.Text}}]
 
-      assert %{by: :title, nulls: :default} = order_criteria(TestPostLive, fields, :title)
-      assert %{by: :title, nulls: :first} = order_criteria(NullsFirstPostLive, fields, :title)
+      assert index_query(TestPostLive, fields, :title).sort == [{Expr.ref(:title), :desc}]
+      assert index_query(NullsFirstPostLive, fields, :title).sort == [{Expr.ref(:title), :desc_nulls_first}]
 
       init_order = %{by: :title, direction: :asc}
-      assert %{by: :title, field_name: nil, nulls: :first} = order_criteria(NullsFirstPostLive, [], :title, init_order)
+
+      assert index_query(NullsFirstPostLive, [], :title, init_order).default_sort == [
+               {Expr.ref(:title), :asc_nulls_first}
+             ]
+    end
+
+    test "sorts by a path of the init order" do
+      init_order = %{by: :"author.name", direction: :desc}
+
+      assert index_query(TestPostLive, [], :unknown, init_order).default_sort == [{Expr.ref([:author], :name), :desc}]
     end
 
     test "prefers the order_nulls option of the field" do
       fields = [{:title, %{module: Backpex.Fields.Text, order_nulls: :last}}]
 
-      assert %{by: :title, nulls: :last} = order_criteria(NullsFirstPostLive, fields, :title)
-    end
-
-    test "applies order_nulls to a field with a select expression named like the primary key" do
-      select = dynamic([testpost: p], fragment("upper(?)", p.title))
-      fields = [{:id, %{module: Backpex.Fields.Text, select: select}}]
-
-      assert %{by: :id, nulls: :first} = order_criteria(NullsFirstPostLive, fields, :id)
+      assert index_query(NullsFirstPostLive, fields, :title).sort == [{Expr.ref(:title), :desc_nulls_last}]
     end
 
     test "applies order_nulls to the primary key of an association" do
-      fields = [{:author, %{module: Backpex.Fields.BelongsTo, queryable: TestAuthor, display_field: :id}}]
+      fields = [{:author, %{module: Backpex.Fields.BelongsTo, display_field: :id}}]
 
-      assert %{by: :id, schema: TestAuthor, nulls: :first} = order_criteria(NullsFirstPostLive, fields, :author)
+      query = index_query(NullsFirstPostLive, fields, :author)
+      assert query.sort == [{Expr.ref([:author], :id), :desc_nulls_first}]
+      assert [{:desc_nulls_first, _author_id}] = order_bys(query)
     end
   end
 
@@ -249,15 +332,15 @@ defmodule Backpex.LiveResourceTest do
     end
   end
 
-  describe "search_options/3" do
+  describe "search_options/2" do
     @searchable_fields [{:title, %{module: Backpex.Fields.Text, searchable: true}}]
 
     test "keeps a string search term" do
-      assert {"hello", [{:title, %{queryable: TestPost}}]} =
-               LiveResource.search_options(%{"search" => "hello"}, @searchable_fields, TestPost)
+      assert {"hello", [{:title, %{searchable: true}}]} =
+               LiveResource.search_options(%{"search" => "hello"}, @searchable_fields)
 
-      assert {"hello", _fields} = LiveResource.search_options(%{search: "hello"}, @searchable_fields, TestPost)
-      assert {"", _fields} = LiveResource.search_options(%{}, @searchable_fields, TestPost)
+      assert {"hello", _fields} = LiveResource.search_options(%{search: "hello"}, @searchable_fields)
+      assert {"", _fields} = LiveResource.search_options(%{}, @searchable_fields)
     end
   end
 

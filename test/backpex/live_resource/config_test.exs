@@ -20,24 +20,27 @@ defmodule Backpex.LiveResource.ConfigTest do
 
   defmodule DataMetric do
     @moduledoc false
-    def data(_metric, _assigns), do: 1
+    def data(_metric, _query, _assigns), do: 1
   end
 
-  defmodule QueryMetric do
+  defmodule PlainMetric do
     @moduledoc false
-    def query(_query, _select, _repo), do: 1
   end
 
   defmodule SchemaMetric do
     @moduledoc false
-    def data(_metric, _assigns), do: 1
+    def data(_metric, _query, _assigns), do: 1
     def config_schema, do: [color: [type: {:in, [:primary, :secondary]}, required: true]]
   end
 
-  defmodule QuerySchemaMetric do
+  defmodule AggregateSchemaMetric do
     @moduledoc false
-    def query(_query, _select, _repo), do: 1
-    def config_schema, do: [select: [type: :any, doc: "The column to count."]]
+    def config_schema, do: [aggregate: [type: :any, doc: "The number of posts."]]
+  end
+
+  defmodule LabelFilter do
+    @moduledoc false
+    def label, do: "Category"
   end
 
   defmodule SchemaFilter do
@@ -52,7 +55,7 @@ defmodule Backpex.LiveResource.ConfigTest do
 
   defmodule TranslatedSchemaMetric do
     @moduledoc false
-    def data(_metric, _assigns), do: 1
+    def data(_metric, _query, _assigns), do: 1
     def config_schema, do: [label: [type: :string, doc: "Label #{System.unique_integer()}"]]
   end
 
@@ -119,7 +122,7 @@ defmodule Backpex.LiveResource.ConfigTest do
   describe "Backpex.Filter.validate_configs!/2" do
     test "returns valid filters unchanged" do
       filters = [
-        category_id: %{module: SomeFilter},
+        category_id: %{module: LabelFilter},
         user_id: %{module: SomeFilter, label: "Users"},
         published: %{module: SomeFilter, label: "Published?", default: ["published"]},
         likes: %{
@@ -195,19 +198,41 @@ defmodule Backpex.LiveResource.ConfigTest do
     end
   end
 
+  describe "Backpex.Filter.validate_configs!/2 with defaults and labels" do
+    test "requires a label of the filter or of its module" do
+      assert_raise ArgumentError, error("filter", "published", "required :label option not found"), fn ->
+        Filter.validate_configs!([published: %{module: SomeFilter}], PostLive)
+      end
+    end
+
+    test "returns the filters with the defaults of the schema of their module" do
+      filters = [status: %{module: Backpex.Filters.Select, label: "Status", options: []}]
+
+      assert [status: %{searchable: false, options: []}] = Filter.validate_configs!(filters, PostLive)
+    end
+  end
+
   describe "Backpex.Metric.validate_configs!/2" do
     test "returns valid value metrics unchanged" do
       metrics = [
-        total: %{module: Value, label: "Total", select: dynamic([p], sum(p.likes))},
+        total: %{module: Value, label: "Total", aggregate: {:sum, :likes}},
         formatted: %{
           module: Value,
           label: "Total",
           class: "lg:w-1/4",
-          select: dynamic([p], sum(p.likes)),
+          aggregate: {:sum, :likes},
           format: &Integer.to_string/1
         },
-        classes: %{module: Value, label: "Total", class: ["w-full", "lg:w-1/3"], select: :likes, format: nil},
-        no_class: %{module: Value, label: "Total", class: nil, select: :likes}
+        classes: %{module: Value, label: "Total", class: ["w-full", "lg:w-1/3"], aggregate: :count, format: nil},
+        filtered: %{
+          module: Value,
+          label: "Total",
+          aggregate: :count,
+          where: [published: true],
+          ignore_filters: [:status]
+        },
+        selected: %{module: Value, label: "Total", select: dynamic([p], sum(p.likes))},
+        no_class: %{module: Value, label: "Total", class: nil, aggregate: :count}
       ]
 
       assert Metric.validate_configs!(metrics, PostLive) == metrics
@@ -215,44 +240,44 @@ defmodule Backpex.LiveResource.ConfigTest do
 
     test "rejects an unknown key of a value metric" do
       assert_raise ArgumentError, error("metric", "total", "unknown options [:lable], valid options are:"), fn ->
-        Metric.validate_configs!([total: %{module: Value, lable: "Total", label: "Total", select: :likes}], PostLive)
+        Metric.validate_configs!([total: %{module: Value, lable: "Total", label: "Total", aggregate: :count}], PostLive)
       end
     end
 
-    test "requires the label and the select of a value metric" do
+    test "requires the label and the aggregate of a value metric" do
       assert_raise ArgumentError, error("metric", "total", "required :label option not found"), fn ->
-        Metric.validate_configs!([total: %{module: Value, select: :likes}], PostLive)
+        Metric.validate_configs!([total: %{module: Value, aggregate: :count}], PostLive)
       end
 
-      assert_raise ArgumentError, error("metric", "total", "required :select option not found"), fn ->
+      assert_raise ArgumentError, error("metric", "total", "required :aggregate option not found"), fn ->
         Metric.validate_configs!([total: %{module: Value, label: "Total"}], PostLive)
       end
     end
 
     test "requires the module" do
       assert_raise ArgumentError, error("metric", "total", "required :module option not found"), fn ->
-        Metric.validate_configs!([total: %{label: "Total", select: :likes}], PostLive)
+        Metric.validate_configs!([total: %{label: "Total", aggregate: :count}], PostLive)
       end
     end
 
     test "passes on the keys of a metric module without config_schema/0" do
       metrics = [
         balance: %{module: DataMetric, label: "Balance", color: :primary},
-        custom: %{module: QueryMetric, select: :likes, color: :primary}
+        custom: %{module: PlainMetric, aggregate: :count, color: :primary}
       ]
 
       assert Metric.validate_configs!(metrics, PostLive) == metrics
     end
 
-    test "requires the select unless the metric module implements data/2" do
-      assert_raise ArgumentError, error("metric", "custom", "required :select option not found"), fn ->
-        Metric.validate_configs!([custom: %{module: QueryMetric, label: "Custom"}], PostLive)
+    test "requires an aggregate or a select unless the metric module implements data/3" do
+      assert_raise ArgumentError, error("metric", "custom", "required :aggregate option not found"), fn ->
+        Metric.validate_configs!([custom: %{module: PlainMetric, label: "Custom"}], PostLive)
       end
     end
 
-    test "keeps the select required when the config_schema/0 of a metric module describes it again" do
-      assert_raise ArgumentError, error("metric", "custom", "required :select option not found"), fn ->
-        Metric.validate_configs!([custom: %{module: QuerySchemaMetric}], PostLive)
+    test "keeps the aggregate required when the config_schema/0 of a metric module describes it again" do
+      assert_raise ArgumentError, error("metric", "custom", "required :aggregate option not found"), fn ->
+        Metric.validate_configs!([custom: %{module: AggregateSchemaMetric}], PostLive)
       end
     end
 

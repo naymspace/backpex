@@ -14,15 +14,32 @@ defmodule Backpex.Fields.BelongsTo do
       doc: "The live resource of the association. Used to generate links navigating to the association.",
       type: :atom
     ],
+    options_filter: [
+      doc: """
+      An expression that the options match, see `Backpex.Expr`, or a function that receives the assigns and returns
+      one. Its fields are fields of the related items. Works with every adapter, e.g.
+      `fn assigns -> expr(team_id == ^assigns.current_user.team_id) end`.
+      """,
+      type: {:or, [{:fun, 1}, :any]}
+    ],
+    options_sort: [
+      doc: """
+      The order of the options, like `Backpex.Query.sort/2`, e.g. `[name: :asc]`, or a function that receives the assigns
+      and returns it. Its fields are fields or computed values of the related items, see `c:Backpex.LiveResource.load/1`.
+      Works with every adapter.
+      """,
+      type: {:or, [{:fun, 1}, {:list, :any}]}
+    ],
     options_query: [
       doc: """
-      Manipulates the list of available options in the select.
+      Only for `Backpex.Adapters.Ecto`: manipulates the list of available options in the select. Receives the
+      `Ecto.Query` and the assigns, and returns a query.
 
       The form and the index form of the field also check the submitted value against the options query: they save an
       option or no option, and the form also the value the item already has. The check only runs for a field that is
       part of the form and not readonly, so the options query is no replacement for a check in your changeset.
 
-      Defaults to `fn (query, _field) -> query end` which returns all entries.
+      Defaults to `fn query, _assigns -> query end` which returns all entries.
       """,
       type: {:fun, 2}
     ],
@@ -42,13 +59,11 @@ defmodule Backpex.Fields.BelongsTo do
     server_search: [
       doc: """
       Whether the select loads `query_limit` options at a time, searches them on the server and loads further options
-      with "Show more", instead of loading every option of the `options_query` and filtering them in the browser. Set
-      it for a relation with many records, e.g. users. The search matches the `display_field_form`, or the `select`
-      expression of the field if it has one and no `display_field_form`. The `display_field_form` may be a virtual
-      field that the `options_query` fills with `select_merge`. A `select` expression finds the related schema by the
-      binding of the relation, which the options query has, too, unless the `options_query` names its root binding
-      otherwise. The pages follow the order of the `options_query`, so give it an `order_by` for pages that neither
-      overlap nor skip options.
+      with "Show more", instead of loading every option and filtering them in the browser. Set it for a relation with
+      many records, e.g. users. The search matches the `display_field_form`, which defaults to the `display_field`. It
+      may be a computed value of the relation, see `c:Backpex.LiveResource.load/1`, or a virtual field that the
+      `options_query` fills with `select_merge`. The pages follow the order of the options, so set `options_sort` for
+      pages that neither overlap nor skip options.
       """,
       type: :boolean,
       default: false
@@ -84,7 +99,7 @@ defmodule Backpex.Fields.BelongsTo do
   @moduledoc """
   A field for handling a `belongs_to` relation.
 
-  The form and the index form render a `Backpex.HTML.Combobox.select/1` with all options of the `options_query`, or a
+  The form and the index form render a `Backpex.HTML.Combobox.select/1` with all options, or a
   `Backpex.HTML.Combobox.combobox/1` with a search input with `searchable_options: true` or `server_search: true`. The
   `prompt` is shown while no option is selected, and a field with a `prompt` has a button that clears the selection.
   Without a `prompt` the select has no empty state, like a native select: it selects its first option while the item
@@ -113,7 +128,8 @@ defmodule Backpex.Fields.BelongsTo do
           module: Backpex.Fields.BelongsTo,
           label: "Username",
           display_field: :username,
-          options_query: &where(&1, [user], user.role == :admin),
+          options_filter: expr(role == :admin),
+          options_sort: [username: :asc],
           server_search: true,
           query_limit: 20,
           live_resource: DemoWeb.UserLive
@@ -122,28 +138,25 @@ defmodule Backpex.Fields.BelongsTo do
       end
   """
   use Backpex.Field, config_schema: @config_schema
-  import Ecto.Query
-  alias Backpex.Adapters.Ecto, as: EctoAdapter
   alias Backpex.Authorization
   alias Backpex.Fields.OptionsQuery
   alias Backpex.HTML.Combobox
   alias Backpex.HTML.Combobox.Core
+  alias Backpex.Resource
   alias Backpex.Router
 
   require Backpex
 
   @impl Phoenix.LiveComponent
   def update(assigns, socket) do
-    %{name: name, field: field} = assigns
-    schema = assigns.live_resource.adapter_config(:schema)
-    %{queryable: queryable, owner_key: owner_key, related_key: related_key} = schema.__schema__(:association, name)
+    %{name: name, field: field, live_resource: live_resource} = assigns
+    %{owner_key: owner_key, related_key: related_key} = Resource.association(name, live_resource)
 
     display_field = display_field(field)
     display_field_form = display_field_form(field, display_field)
 
     socket
     |> assign(assigns)
-    |> assign(queryable: queryable)
     |> assign(owner_key: owner_key)
     |> assign(related_key: related_key)
     |> assign(display_field: display_field)
@@ -233,73 +246,65 @@ defmodule Backpex.Fields.BelongsTo do
   def index_assigns({name, field_options} = field, items, assigns) do
     if Backpex.Field.index_editable_enabled?(field_options, assigns) do
       %{live_resource: live_resource} = assigns
-      association = live_resource.adapter_config(:schema).__schema__(:association, name)
-      %{queryable: queryable, related_key: related_key, owner_key: owner_key} = association
+      %{owner_key: owner_key, related_key: related_key} = Resource.association(name, live_resource)
 
       field_assigns =
         Map.merge(assigns, %{
           name: name,
           field: field,
           field_options: field_options,
-          queryable: queryable,
           related_key: related_key,
           display_field_form: display_field_form(field, display_field(field))
         })
 
-      options_queries =
+      rows =
         Map.new(items, fn item ->
           item_assigns = Map.merge(field_assigns, %{item: item, value: Map.get(item, name)})
-          {LiveResource.primary_value(item, live_resource), {options_query(item_assigns), Map.get(item, owner_key)}}
+
+          {LiveResource.primary_value(item, live_resource), {item_assigns, Map.get(item, owner_key)}}
         end)
 
-      index_form_options(options_queries, field_options, options_opts(field_assigns))
+      index_form_options(rows, field_options, options_opts(field_assigns))
     else
       %{}
     end
   end
 
-  # Loads the options of each distinct options query once. With server search, the first page of the options and the
+  # Loads the options of rows with the same options once. With server search, the first page of the options and the
   # options of the values of the rows, as these may be on no loaded page.
-  defp index_form_options(options_queries, %{server_search: true} = field_options, opts) do
+  defp index_form_options(rows, %{server_search: true} = field_options, opts) do
     limit = OptionsQuery.query_limit(field_options)
+    keys = Map.new(rows, fn {primary_value, {assigns, _value}} -> {primary_value, OptionsQuery.key(assigns)} end)
 
     pages =
-      options_queries
-      |> Map.values()
-      |> Enum.group_by(fn {query, _value} -> query end, fn {_query, value} -> value end)
-      |> Map.new(fn {query, values} ->
-        {records, show_more} = OptionsQuery.page_records(query, [limit: limit], opts)
+      rows
+      |> Enum.group_by(fn {primary_value, _row} -> keys[primary_value] end, fn {_primary_value, row} -> row end)
+      |> Map.new(fn {key, [{assigns, _value} | _rest] = rows} ->
+        {records, show_more} = OptionsQuery.page_records(assigns, [limit: limit], opts)
+        options = Enum.map(records, &OptionsQuery.to_option(&1, opts))
 
-        page = %{
-          option_records: records,
-          options: Enum.map(records, &OptionsQuery.to_option(&1, opts))
-        }
+        values = for {_assigns, value} <- rows, not is_nil(value), uniq: true, do: value
+        value_options = if values == [], do: [], else: OptionsQuery.list(assigns, [ids: values], opts)
 
-        values = values |> Enum.reject(&is_nil/1) |> Enum.uniq()
-        value_options = if values == [], do: [], else: OptionsQuery.list(query, [ids: values], opts)
+        page = %{option_records: records, options: options, show_more: show_more}
 
-        {query, Map.merge(page, %{show_more: show_more, value_options: page.options ++ value_options})}
+        {key, {page, options ++ value_options}}
       end)
 
     index_form_pages =
-      Map.new(options_queries, fn {key, {query, value}} ->
-        {value_options, page} = pages |> Map.fetch!(query) |> Map.pop!(:value_options)
+      Map.new(rows, fn {primary_value, {_assigns, value}} ->
+        {page, value_options} = Map.fetch!(pages, keys[primary_value])
 
-        {key, Map.put(page, :selected_option, find_option(value_options, value))}
+        {primary_value, Map.put(page, :selected_option, find_option(value_options, value))}
       end)
 
     %{index_form_pages: index_form_pages}
   end
 
-  defp index_form_options(options_queries, _field_options, opts) do
-    options_by_query =
-      options_queries
-      |> Map.values()
-      |> Enum.map(fn {query, _value} -> query end)
-      |> Enum.uniq()
-      |> Map.new(&{&1, OptionsQuery.list(&1, [], opts)})
+  defp index_form_options(rows, _field_options, opts) do
+    assigns_by_row = Map.new(rows, fn {primary_value, {assigns, _value}} -> {primary_value, assigns} end)
 
-    %{index_form_options: Map.new(options_queries, fn {key, {query, _value}} -> {key, options_by_query[query]} end)}
+    %{index_form_options: OptionsQuery.list_by_key(assigns_by_row, opts)}
   end
 
   @impl Backpex.Field
@@ -383,21 +388,20 @@ defmodule Backpex.Fields.BelongsTo do
 
   @impl Backpex.Field
   def index_editable_change({name, _field_options} = field, value, assigns) do
-    association = assigns.live_resource.adapter_config(:schema).__schema__(:association, name)
+    %{owner_key: owner_key} = Resource.association(name, assigns.live_resource)
 
-    if option?(field, association, value, assigns), do: %{association.owner_key => value}, else: :error
+    if option?(field, value, assigns), do: %{owner_key => value}, else: :error
   end
 
   # The value comes from the client, so the form saves only an option of the select, no option, or the value the item
   # already has. The item may keep a value that is no longer an option, e.g. an author who was deleted since.
   @impl Backpex.Field
-  def before_changeset(changeset, attrs, _metadata, _repo, {name, _field_options} = field, assigns) do
-    association = assigns.live_resource.adapter_config(:schema).__schema__(:association, name)
-    %{owner_key: owner_key} = association
+  def before_changeset(changeset, attrs, _metadata, {name, _field_options} = field, assigns) do
+    %{owner_key: owner_key} = Resource.association(name, assigns.live_resource)
 
     with {:ok, value} <- Map.fetch(attrs, Atom.to_string(owner_key)),
          false <- current_value?(changeset.data, owner_key, value),
-         false <- option?(field, association, value, OptionsQuery.put_submitted_form(assigns, changeset, attrs)) do
+         false <- option?(field, value, OptionsQuery.put_submitted_form(assigns, changeset, attrs)) do
       # Ecto's message and metadata for a value outside the allowed ones, so the error translation of the app applies.
       Ecto.Changeset.add_error(changeset, owner_key, "is invalid", validation: :inclusion)
     else
@@ -405,37 +409,22 @@ defmodule Backpex.Fields.BelongsTo do
     end
   end
 
-  defp current_value?(%{__struct__: schema} = data, owner_key, value) do
-    type = schema.__schema__(:type, owner_key)
-
-    Ecto.Type.cast(type, value) == {:ok, Map.get(data, owner_key)}
+  # The item of a resource action is a map by default. It has no current value, so the value has to be an option.
+  defp current_value?(data, owner_key, value) do
+    data
+    |> Map.get(owner_key)
+    |> OptionsQuery.same_value?(value)
   end
 
-  # The item of a resource action is a map by default. It has no current value, so the value has to be an option.
-  defp current_value?(_data, _owner_key, _value), do: false
-
   # The value comes from the client, so only an option of the select, or no option, is saved.
-  defp option?(_field, _association, value, _assigns) when value in [nil, ""], do: true
+  defp option?(_field, value, _assigns) when value in [nil, ""], do: true
 
-  defp option?({_name, field_options} = field, association, value, assigns) do
-    %{queryable: queryable, related_key: related_key} = association
+  defp option?({name, _field_options} = field, value, assigns) do
+    %{related_key: related_key} = Resource.association(name, assigns.live_resource)
+    assigns = Map.put(assigns, :display_field_form, display_field_form(field, display_field(field)))
+    criteria = [ids: [value], key: related_key, limit: 1]
 
-    case OptionsQuery.cast_id(queryable, related_key, value) do
-      {:ok, id} ->
-        assigns
-        |> Map.merge(%{
-          field: field,
-          queryable: queryable,
-          field_options: field_options,
-          display_field_form: display_field_form(field, display_field(field))
-        })
-        |> options_query()
-        |> OptionsQuery.with_ids(queryable, related_key, [id])
-        |> assigns.live_resource.adapter_config(:repo).exists?()
-
-      _error ->
-        false
-    end
+    match?({:ok, [_option]}, Resource.list_options(field, criteria, assigns, assigns.live_resource))
   end
 
   @doc false
@@ -451,18 +440,12 @@ defmodule Backpex.Fields.BelongsTo do
   end
 
   @impl Backpex.Field
-  def schema({name, _field_options}, schema) do
-    schema.__schema__(:association, name)
-    |> Map.get(:queryable)
-  end
-
-  @impl Backpex.Field
   def association?(_field), do: true
 
   # The select submits the foreign key of the association.
   @impl Backpex.Field
   def param_keys({name, _field_options}, assigns) do
-    %{owner_key: owner_key} = assigns.live_resource.adapter_config(:schema).__schema__(:association, name)
+    %{owner_key: owner_key} = Resource.association(name, assigns.live_resource)
 
     [Atom.to_string(owner_key)]
   end
@@ -471,7 +454,7 @@ defmodule Backpex.Fields.BelongsTo do
   defp selected_value(value, {_label, first} = _default_option, nil = _prompt) when value in [nil, ""], do: first
   defp selected_value(value, _default_option, _prompt), do: value
 
-  # The item may have a value that is no option, e.g. an author who was deleted since or one the options query leaves
+  # The item may have a value that is no option, e.g. an author who was deleted since or one its options leave
   # out. The combobox then takes the label of that value from the related item that was loaded with the item, instead
   # of showing its key. The options of `@selected_options` come after it, so the label of an option wins.
   defp current_option(assigns) do
@@ -502,50 +485,10 @@ defmodule Backpex.Fields.BelongsTo do
     Map.get(field_options, :display_field_form, display_field)
   end
 
-  # The root binding is named like the binding of the relation in the index query, so a `select` expression of the field
-  # works in the search of the options, too. It is named after the `options_query`, which may name the root binding
-  # itself or give the name to a join; the query then keeps its names.
-  defp options_query(assigns) do
-    %{queryable: queryable, field_options: field_options} = assigns
-
-    queryable
-    |> from()
-    |> maybe_options_query(field_options, assigns)
-    |> Ecto.Queryable.to_query()
-    |> name_root(binding_name(field_options, queryable))
-  end
-
-  defp name_root(query, nil = _binding), do: query
-
-  defp name_root(%Ecto.Query{from: %{as: nil}} = query, binding) do
-    if has_named_binding?(query, binding), do: query, else: from(query, as: ^binding)
-  end
-
-  defp name_root(query, _binding), do: query
-
-  defp binding_name(%{custom_alias: custom_alias}, _queryable), do: custom_alias
-  defp binding_name(_field_options, {_source, schema}) when is_atom(schema), do: EctoAdapter.name_by_schema(schema)
-  defp binding_name(_field_options, schema) when is_atom(schema), do: EctoAdapter.name_by_schema(schema)
-  defp binding_name(_field_options, _queryable), do: nil
-
   # How the field reads its options, see `Backpex.Fields.OptionsQuery.list/3`. The value of an option is the key of the
   # related item that the foreign key references.
-  defp options_opts(%{field_options: field_options} = assigns) do
-    search_by =
-      case field_options do
-        %{display_field_form: display_field_form} -> display_field_form
-        %{select: select} -> select
-        _field_options -> assigns.display_field_form
-      end
-
-    [
-      repo: assigns.live_resource.adapter_config(:repo),
-      queryable: assigns.queryable,
-      label: assigns.display_field_form,
-      value: assigns.related_key,
-      search_by: search_by
-    ]
-  end
+  defp options_opts(%{display_field_form: display_field_form, related_key: related_key}),
+    do: [label: display_field_form, value: related_key, search_by: display_field_form]
 
   # With server search, the form and the index form keep a page of options, the search and the offset of the next page
   # in the assigns of the component. Without it, they load every option when they render.
@@ -563,17 +506,17 @@ defmodule Backpex.Fields.BelongsTo do
 
   defp assign_server_options(socket), do: socket
 
-  # The options query may depend on other assigns, e.g. a value of the form. The options are loaded again whenever the
-  # resulting query changes.
+  # The options may depend on other assigns, e.g. a value of the form. They are loaded again whenever the key of the
+  # options changes.
   defp assign_form_options(socket, value) do
-    query = options_query(socket.assigns)
+    options_key = OptionsQuery.key(socket.assigns)
 
     socket =
-      if Map.get(socket.assigns, :options_base_query) == query do
+      if Map.get(socket.assigns, :options_key) == options_key do
         socket
       else
         socket
-        |> assign(options_base_query: query, offset: 0)
+        |> assign(options_key: options_key, offset: 0)
         |> assign_new(:search_input, fn -> "" end)
         |> assign_options()
         |> assign_default_option()
@@ -587,7 +530,7 @@ defmodule Backpex.Fields.BelongsTo do
   defp assign_index_form_options(socket) do
     %{assigns: assigns} = socket
     primary_value = LiveResource.primary_value(assigns.item, assigns.live_resource)
-    socket = assign(socket, options_base_query: options_query(assigns))
+    socket = assign(socket, :options_key, OptionsQuery.key(assigns))
 
     page =
       case assigns do
@@ -608,14 +551,14 @@ defmodule Backpex.Fields.BelongsTo do
   end
 
   defp load_index_form_page(assigns) do
-    %{options_base_query: query, field_options: field_options, item: item, owner_key: owner_key} = assigns
+    %{field_options: field_options, item: item, owner_key: owner_key} = assigns
     opts = options_opts(assigns)
 
-    {records, show_more} = OptionsQuery.page_records(query, [limit: OptionsQuery.query_limit(field_options)], opts)
+    {records, show_more} = OptionsQuery.page_records(assigns, [limit: OptionsQuery.query_limit(field_options)], opts)
     options = Enum.map(records, &OptionsQuery.to_option(&1, opts))
 
     selected_option =
-      find_option(options, Map.get(item, owner_key)) || fetch_option(query, Map.get(item, owner_key), opts)
+      find_option(options, Map.get(item, owner_key)) || fetch_option(assigns, Map.get(item, owner_key), opts)
 
     %{
       option_records: records,
@@ -627,30 +570,30 @@ defmodule Backpex.Fields.BelongsTo do
 
   defp assign_options(socket), do: OptionsQuery.assign_page(socket, &options_opts/1)
 
-  # The first option of the options query, which a select without a prompt selects while the item has no value.
+  # The first option, which a select without a prompt selects while the item has no value.
   defp assign_default_option(%{assigns: %{search_input: ""}} = socket) do
     assign(socket, :default_option, List.first(socket.assigns.options))
   end
 
   defp assign_default_option(socket) do
-    %{assigns: %{options_base_query: query} = assigns} = socket
+    %{assigns: assigns} = socket
 
-    assign(socket, :default_option, query |> OptionsQuery.list([limit: 1], options_opts(assigns)) |> List.first())
+    assign(socket, :default_option, assigns |> OptionsQuery.list([limit: 1], options_opts(assigns)) |> List.first())
   end
 
   # The option of the current value, which may be on no loaded page. It is loaded again only when the value or the
-  # options query changes.
+  # key of the options changes.
   defp assign_selected_option(socket, value) do
-    %{assigns: %{options_base_query: query} = assigns} = socket
+    %{assigns: %{options_key: options_key} = assigns} = socket
 
     case assigns do
-      %{selected_option_of: {^query, ^value}} ->
+      %{selected_option_of: {^options_key, ^value}} ->
         socket
 
       _assigns ->
-        option = find_option(assigns.options, value) || fetch_option(query, value, options_opts(assigns))
+        option = find_option(assigns.options, value) || fetch_option(assigns, value, options_opts(assigns))
 
-        assign(socket, selected_option: option, selected_option_of: {query, value})
+        assign(socket, selected_option: option, selected_option_of: {options_key, value})
     end
   end
 
@@ -661,14 +604,10 @@ defmodule Backpex.Fields.BelongsTo do
       do: Enum.find(options, fn {_label, key} -> to_string(key) == to_string(value) end)
   end
 
-  defp fetch_option(_query, value, _opts) when value in [nil, ""], do: nil
+  defp fetch_option(_assigns, value, _opts) when value in [nil, ""], do: nil
 
-  defp fetch_option(query, value, opts) do
-    case OptionsQuery.cast_id(opts[:queryable], opts[:value], value) do
-      {:ok, id} -> query |> OptionsQuery.list([ids: [id], limit: 1], opts) |> List.first()
-      _error -> nil
-    end
-  end
+  defp fetch_option(assigns, value, opts),
+    do: assigns |> OptionsQuery.list([ids: [value], limit: 1], opts) |> List.first()
 
   # The assigns of the select in the form: the options the component loaded with server search, else every option.
   defp assign_form_select(%{field_options: %{server_search: true}} = assigns) do
@@ -676,7 +615,7 @@ defmodule Backpex.Fields.BelongsTo do
   end
 
   defp assign_form_select(assigns) do
-    options = assigns |> options_query() |> OptionsQuery.list([], options_opts(assigns))
+    options = OptionsQuery.list(assigns, [], options_opts(assigns))
 
     assign_local_select(assigns, options)
   end
@@ -691,7 +630,7 @@ defmodule Backpex.Fields.BelongsTo do
     options =
       case assigns do
         %{index_form_options: %{^primary_value => options}} -> options
-        _assigns -> assigns |> options_query() |> OptionsQuery.list([], options_opts(assigns))
+        _assigns -> OptionsQuery.list(assigns, [], options_opts(assigns))
       end
 
     assign_local_select(assigns, options)
@@ -740,11 +679,6 @@ defmodule Backpex.Fields.BelongsTo do
 
     assign(assigns, :link, link)
   end
-
-  defp maybe_options_query(query, %{options_query: options_query} = _field_options, assigns),
-    do: options_query.(query, assigns)
-
-  defp maybe_options_query(query, _field_options, _assigns), do: query
 
   defp assign_prompt(assigns, field_options) do
     prompt =

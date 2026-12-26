@@ -15,19 +15,32 @@ defmodule Backpex.Test.RecordingAdapter do
   @doc "The telemetry event emitted for every call."
   def event, do: @event
 
+  @impl Backpex.Adapter
   def validate_config!(config), do: EctoAdapter.validate_config!(config)
 
   @impl Backpex.Adapter
-  def get(primary_value, fields, assigns, live_resource),
-    do: record(:get, live_resource, [primary_value, fields, assigns, live_resource])
+  def field_config_schema, do: EctoAdapter.field_config_schema()
 
   @impl Backpex.Adapter
-  def list(criteria, fields, assigns, live_resource),
-    do: record(:list, live_resource, [criteria, fields, assigns, live_resource])
+  def supports?(live_resource, feature), do: EctoAdapter.supports?(live_resource, feature)
 
   @impl Backpex.Adapter
-  def count(criteria, fields, assigns, live_resource),
-    do: record(:count, live_resource, [criteria, fields, assigns, live_resource])
+  def put_field_options(query, field), do: record(:put_field_options, query.resource, [query, field])
+
+  @impl Backpex.Adapter
+  def read(query), do: record(:read, query.resource, [query])
+
+  @impl Backpex.Adapter
+  def count(query), do: record(:count, query.resource, [query])
+
+  @impl Backpex.Adapter
+  def aggregate(query), do: record(:aggregate, query.resource, [query])
+
+  @impl Backpex.Adapter
+  def new_item(assigns, live_resource), do: record(:new_item, live_resource, [assigns, live_resource])
+
+  @impl Backpex.Adapter
+  def describe(path, live_resource), do: record(:describe, live_resource, [path, live_resource])
 
   @impl Backpex.Adapter
   def insert(item, live_resource), do: record(:insert, live_resource, [item, live_resource])
@@ -41,6 +54,10 @@ defmodule Backpex.Test.RecordingAdapter do
   @impl Backpex.Adapter
   def change(item, attrs, fields, assigns, live_resource, opts),
     do: record(:change, live_resource, [item, attrs, fields, assigns, live_resource, opts])
+
+  @impl Backpex.Adapter
+  def put_assoc(changeset, name, value, live_resource),
+    do: record(:put_assoc, live_resource, [changeset, name, value, live_resource])
 
   @impl Backpex.Adapter
   def delete_all(items, live_resource), do: record(:delete_all, live_resource, [items, live_resource])

@@ -197,6 +197,14 @@ defmodule Backpex.MixProject do
         end
       end,
       skip_code_autolink_to: [
+        # Removed functions that the guides on upgrading to earlier versions name.
+        "Backpex.Adapters.Ecto.apply_filters/4",
+        "Backpex.LiveResource.build_criteria/1",
+        "Backpex.Resource.count/4",
+        "Backpex.Resource.list/4",
+        "c:Backpex.Adapter.count/4",
+        "c:Backpex.Adapter.get/4",
+        "c:Backpex.Adapter.list/4",
         "Ecto.Query.DynamicExpr",
         "Backpex.Router.cookie_path/1"
       ]
@@ -221,7 +229,7 @@ defmodule Backpex.MixProject do
       # Live Resource
       "guides/live_resource/what-is-a-live-resource.md",
       "guides/live_resource/templates.md",
-      "guides/live_resource/item-query.md",
+      "guides/live_resource/scope-and-load.md",
       "guides/live_resource/ordering.md",
       "guides/live_resource/pagination.md",
       "guides/live_resource/on_mount-hook.md",
@@ -242,7 +250,6 @@ defmodule Backpex.MixProject do
       "guides/fields/visibility.md",
       "guides/fields/defaults.md",
       "guides/fields/readonly.md",
-      "guides/fields/custom-alias.md",
       "guides/fields/placeholder.md",
       "guides/fields/debounce-and-throttle.md",
       "guides/fields/index-edit.md",
@@ -269,10 +276,14 @@ defmodule Backpex.MixProject do
       "guides/searching/basic-search.md",
       "guides/searching/full-text-search.md",
 
+      # Adapters
+      "guides/adapters/custom-adapter.md",
+
       # Translations
       "guides/translations/translations.md",
 
       # Upgrade Guides
+      "guides/upgrading/v0.26.md",
       "guides/upgrading/v0.25.md",
       "guides/upgrading/v0.24.md",
       "guides/upgrading/v0.23.md",
@@ -311,6 +322,7 @@ defmodule Backpex.MixProject do
       Actions: ~r/guides\/actions\/.?/,
       Authorization: ~r/guides\/authorization\/.?/,
       Searching: ~r/guides\/searching\/.?/,
+      Adapters: ~r/guides\/adapters\/.?/,
       Translations: ~r/guides\/translations\/.?/,
       "Upgrade Guides": ~r{guides/upgrading/.*}
     ]
@@ -323,6 +335,7 @@ defmodule Backpex.MixProject do
       Fields: ~r/Backpex\.Field.?/,
       Actions: ~r/Backpex\.(ItemAction|ResourceAction).?/,
       Filters: ~r/Backpex\.Filter.?/,
+      Queries: ~r/Backpex\.(Expr|Query).?/,
       Metrics: ~r/Backpex\.Metric.?/,
       Preferences: ~r/Backpex\.Preferences.*/,
       Testing: ~r/Backpex\.Testing/
