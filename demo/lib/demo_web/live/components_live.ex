@@ -32,7 +32,6 @@ defmodule DemoWeb.ComponentsLive do
   @defaults %{
     "status" => "draft",
     "readonly_status" => "published",
-    "disabled_status" => "archived",
     "tags" => ["Elixir"],
     "readonly_tags" => ["Phoenix", "LiveView"]
   }
@@ -211,7 +210,8 @@ defmodule DemoWeb.ComponentsLive do
 
             <.select field={@form[:readonly_status]} label="Readonly" options={@statuses} readonly />
 
-            <.select field={@form[:disabled_status]} label="Disabled" options={@statuses} disabled />
+            <%!-- A disabled input is not submitted, so the value comes from the template, not the params. --%>
+            <.select field={@form[:disabled_status]} label="Disabled" options={@statuses} value="archived" disabled />
           </.section>
 
           <.section
