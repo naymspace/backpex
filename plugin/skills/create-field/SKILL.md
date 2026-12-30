@@ -54,8 +54,6 @@ You are an expert at creating fields for Backpex, a Phoenix LiveView admin panel
 | `render_form` | `fn assigns -> HEEx` | Override form rendering |
 | `help_text` | string or `fn assigns -> string` | Text below form input |
 | `default` | `fn assigns -> value` | Default value for new items |
-| `select` | `dynamic(...)` | Ecto dynamic expression for computed/virtual fields |
-| `custom_alias` | atom | Custom alias for the field in queries |
 | `translate_error` | `fn {msg, meta} -> {msg, meta}` | Custom error message formatting |
 
 ## Creating a Custom Field
@@ -78,13 +76,26 @@ These are provided by `use Backpex.Field` and can be overridden as needed:
 ```elixir
 @callback render_index_form(assigns)  # For index_editable support (only truly optional callback)
 @callback display_field(field)         # Default: returns field name
-@callback schema(field, schema)        # Default: returns the schema
 @callback association?(field)          # Default: false
 @callback assign_uploads(field, socket) # Default: returns socket unchanged
-@callback before_changeset(changeset, attrs, metadata, repo, field, assigns) # 6-arity
+@callback before_changeset(changeset, attrs, metadata, field, assigns) # 5-arity
 @callback param_keys(field, assigns)   # Default: [field name]; return every param name render_form submits
-@callback search_condition(schema_name :: binary(), field_name :: binary(), search_string :: binary()) # Default: ilike; search_string is the escaped LIKE pattern "%term%"
 ```
+
+`search_condition/3` is optional and has no default implementation. Without it, an item matches when the value the field shows contains the search term, ignoring the case:
+
+```elixir
+# Receives the field, the Backpex.Expr.Ref of the value the field shows and the search term as typed (without %).
+# Returns an expression of Backpex.Expr, not an Ecto dynamic.
+@callback search_condition(field :: tuple(), ref :: Backpex.Expr.Ref.t(), term :: String.t()) :: Backpex.Expr.t()
+
+import Backpex.Expr
+
+@impl Backpex.Field
+def search_condition(_field, ref, term), do: expr(starts_with(ref(^ref.path, ^ref.name), ^term))
+```
+
+A condition of the database is wrapped with `Backpex.Expr.native/3` and then only works with that adapter. A computed value is not a field option: the LiveResource returns it from `computed/1`, and a field of the same name shows it.
 
 ### Key Assigns Available in Templates
 

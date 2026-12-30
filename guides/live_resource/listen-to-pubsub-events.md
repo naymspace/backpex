@@ -70,7 +70,7 @@ def subscription_topics(%{current_scope: scope}), do: ["posts:user:#{scope.user.
 
 > #### Cover every item a view can show {: .warning}
 >
-> The subscription topics of a view must cover every item the [item query](item-query.md) can show in that view.
+> The subscription topics of a view must cover every item the [scope](scope-and-load.md) can show in that view.
 > Otherwise the view misses the events of the items left out and shows stale data until it is reloaded.
 
 An event goes to each topic once, even if several items return the same topic:

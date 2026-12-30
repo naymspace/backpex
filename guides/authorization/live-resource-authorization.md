@@ -84,7 +84,7 @@ There are two kinds of checks, and both run:
 | item action with a confirm modal, on submit | the action key | each selected item, **re-read** |
 | resource action, on open and on submit | the action key | `nil` |
 
-The `Backpex.Resource` gates run **before** the changeset is built and before `c:Backpex.Field.before_changeset/6` is called, so your own code never executes for an unauthorized request.
+The `Backpex.Resource` gates run **before** the changeset is built and before `c:Backpex.Field.before_changeset/5` is called, so your own code never executes for an unauthorized request.
 
 Each gesture runs exactly one gate per step, so `can?/3` is not evaluated more times than there are decisions to make. A modal flow has two steps on purpose: the second check catches a permission revoked, or a selection widened, while the modal was open.
 
@@ -92,7 +92,7 @@ Each gesture runs exactly one gate per step, so `can?/3` is not evaluated more t
 
 A selection is a snapshot. Rows are cached in `selected_items` when they are selected, and a confirmation modal can stay open indefinitely. Authorizing that snapshot would mean checking values that may no longer be true, while the write that follows addresses the row by its primary key — so a record another actor changed in the meantime would be mutated under a permission it no longer has.
 
-Backpex therefore re-reads every selected item by its primary key immediately before the authoritative gate, checks `can?/3` against the **re-read** records, and passes those same records to `c:Backpex.ItemAction.handle/3`. Both execution paths do this: the direct dispatch of a confirm-less action, and the submit of a confirmation modal. The re-read goes through the adapter, so [`item_query/3`](item-query.html) applies — a row that was deleted, or that has left the query's scope, comes back as `nil` and raises `Backpex.NoResultsError`.
+Backpex therefore re-reads every selected item by its primary key immediately before the authoritative gate, checks `can?/3` against the **re-read** records, and passes those same records to `c:Backpex.ItemAction.handle/3`. Both execution paths do this: the direct dispatch of a confirm-less action, and the submit of a confirmation modal. The re-read goes through the adapter, so `c:Backpex.LiveResource.scope/1` applies — a row that was deleted, or that has left the query's scope, comes back as `nil` and raises `Backpex.NoResultsError`.
 
 The check when the modal *opens* is deliberately not re-read: it only decides whether the dialog appears, and the submit gate is the one that authorizes the write.
 
@@ -102,9 +102,9 @@ The check when the modal *opens* is deliberately not re-read: it only decides wh
 
 ### Saving an edit re-reads the item
 
-The edit form holds the item it was opened with, and a form can stay open as long as a confirmation modal. When it is saved, Backpex therefore re-reads the item by its primary key first, before it looks at the submitted values. The re-read goes through the adapter like the one of the item actions, so [`item_query/3`](item-query.html) applies.
+The edit form holds the item it was opened with, and a form can stay open as long as a confirmation modal. When it is saved, Backpex therefore re-reads the item by its primary key first, before it looks at the submitted values. The re-read goes through the adapter like the one of the item actions, so `c:Backpex.LiveResource.scope/1` applies.
 
-The **re-read** record answers the checks: which fields are editable or readonly, which uploads are saved, and `can?(assigns, :edit, item)`. A field that has turned readonly for the re-read record is not saved, and a record the admin may no longer edit raises `Backpex.ForbiddenError`. If the row was deleted, or has left the scope of the `item_query`, nothing is saved: the admin gets a flash message and is taken to the index view, and the input of the form is lost.
+The **re-read** record answers the checks: which fields are editable or readonly, which uploads are saved, and `can?(assigns, :edit, item)`. A field that has turned readonly for the re-read record is not saved, and a record the admin may no longer edit raises `Backpex.ForbiddenError`. If the row was deleted, or has left the `c:Backpex.LiveResource.scope/1`, nothing is saved: the admin gets a flash message and is taken to the index view, and the input of the form is lost.
 
 The changeset is built on the item the form was opened with, and `c:Backpex.LiveResource.on_item_updating/2` and `c:Backpex.LiveResource.on_item_updated/2` see that item in the `item` assign. The changes of the changeset are therefore the fields whose submitted value differs from the item the admin saw, and only these are written. A value someone else wrote to another field while the form was open is kept. A field the admin changed is saved with the admin's value, also when someone else wrote to it in the meantime: the last save of a field wins.
 
@@ -140,7 +140,7 @@ Every `Backpex.Resource` mutation accepts two options:
 - `authorize?: false` — skip the check. Use this for a write the gate already covered (see above), and for system or cascade writes that are not a user-initiated action on the resource being written, for example nullifying a foreign key on another resource.
 
 ```elixir
-Backpex.Resource.update_all(item.posts, [set: [user_id: nil]], socket.assigns, MyAppWeb.PostLive,
+Backpex.Resource.update_all(item.posts, %{user_id: nil}, socket.assigns, MyAppWeb.PostLive,
   event_name: "updated",
   authorize?: false
 )
@@ -148,7 +148,7 @@ Backpex.Resource.update_all(item.posts, [set: [user_id: nil]], socket.assigns, M
 
 ### Reads are not gated in `Backpex.Resource`
 
-`Backpex.Resource.list/4`, `get/4`, `count/4` and `reload/4` do not call `can?/3`. Row-level read filtering belongs in [`item_query/3`](item-query.html) — dropping rows after pagination would corrupt item counts and select-all. `:index` and `:show` are enforced when the view mounts. `reload/4` is the read the item action gates use before they authorize; it is the gate that follows it, not the read, that raises.
+`Backpex.Resource.read/1`, `get/4`, `count/1` and `reload/4` do not call `can?/3`. Row-level read filtering belongs in `c:Backpex.LiveResource.scope/1` — dropping rows after pagination would corrupt item counts and select-all. `:index` and `:show` are enforced when the view mounts. `reload/4` is the read the item action gates use before they authorize; it is the gate that follows it, not the read, that raises.
 
 ### Calling the checks yourself
 

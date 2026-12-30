@@ -15,6 +15,19 @@ defmodule Backpex.Fields.OptionsQueryTest do
     end
   end
 
+  defmodule Post do
+    @moduledoc false
+    use Ecto.Schema
+
+    schema "posts" do
+      belongs_to :user, Backpex.Fields.OptionsQueryTest.User
+
+      belongs_to :archived_user, {"archived_users", Backpex.Fields.OptionsQueryTest.User},
+        foreign_key: :user_id,
+        define_field: false
+    end
+  end
+
   # Returns the users it is configured with and sends the query to the test process.
   defmodule UsersRepo do
     @moduledoc false
@@ -31,78 +44,96 @@ defmodule Backpex.Fields.OptionsQueryTest do
     end
   end
 
-  @opts [repo: UsersRepo, queryable: User, label: :name, value: :id, search_by: :name]
+  defmodule PostLive do
+    @moduledoc false
+    def config(:adapter), do: Backpex.Adapters.Ecto
+    def adapter_config(:schema), do: Post
+    def adapter_config(:repo), do: UsersRepo
+  end
+
+  @opts [label: :name, value: :id, search_by: :name]
 
   describe "list/3" do
     test "returns the options as label and value" do
       Process.put(:users, [%User{id: 1, name: "Anna"}, %User{id: 2, name: "Bert"}])
 
-      assert User |> from() |> OptionsQuery.list([], @opts) == [{"Anna", 1}, {"Bert", 2}]
+      assert OptionsQuery.list(assigns(), [], @opts) == [{"Anna", 1}, {"Bert", 2}]
       assert_received {:all, %Ecto.Query{order_bys: [], limit: nil, offset: nil}}
     end
 
-    test "keeps the order of the options query for a page" do
-      query = User |> from() |> order_by([user], user.name)
+    test "keeps the order of the options for a page" do
+      options_query = fn query, _assigns -> order_by(query, [user], user.name) end
 
-      User |> from() |> order_by([user], user.name) |> OptionsQuery.list([offset: 2, limit: 2], @opts)
+      for field_options <- [%{options_query: options_query}, %{options_sort: [name: :asc]}] do
+        field_options |> assigns() |> OptionsQuery.list([offset: 2, limit: 2], @opts)
 
-      assert_received {:all, %Ecto.Query{order_bys: [order], limit: limit, offset: offset}}
-      assert order.expr == hd(query.order_bys).expr
-      assert %{params: [{2, :integer}]} = limit
-      assert %{params: [{2, :integer}]} = offset
+        assert_received {:all, %Ecto.Query{order_bys: [order], limit: limit, offset: offset}}
+        assert Macro.to_string(order.expr) == "[asc: &0.name()]"
+        assert %{params: [{2, :integer}]} = limit
+        assert %{params: [{2, :integer}]} = offset
+      end
     end
 
     test "searches the field, ignoring case" do
-      User |> from() |> OptionsQuery.list([search: "ann"], @opts)
+      OptionsQuery.list(assigns(), [search: "ann"], @opts)
 
       assert_received {:all, %Ecto.Query{wheres: [where]}}
       assert Macro.to_string(where.expr) == "ilike(&0.name(), ^0)"
-      assert where.params == [{"%ann%", :string}]
-    end
-
-    test "searches a dynamic expression" do
-      search_by = dynamic([user: user], fragment("upper(?)", user.name))
-
-      opts = Keyword.put(@opts, :search_by, search_by)
-
-      User |> from(as: :user) |> OptionsQuery.list([search: "ann"], opts)
-
-      assert_received {:all, %Ecto.Query{wheres: [where]}}
-      assert Macro.to_string(where.expr) =~ "ilike(fragment"
+      assert [{"%ann%", _type}] = where.params
     end
 
     test "searches a virtual field in the result of the options query" do
+      options_query = fn query, _assigns -> select_merge(query, [user], %{label: user.name}) end
       opts = Keyword.put(@opts, :search_by, :label)
 
-      User |> from() |> select_merge([user], %{label: user.name}) |> OptionsQuery.list([search: "ann"], opts)
+      %{options_query: options_query} |> assigns() |> OptionsQuery.list([search: "ann"], opts)
 
       assert_received {:all, %Ecto.Query{wheres: [where]}}
       assert Macro.to_string(where.expr) == "&0.id() in {:subquery, 0}"
       assert [%Ecto.SubQuery{query: matching}] = where.subqueries
-      assert [%{params: [{"%ann%", :string}]} = matching_where] = matching.wheres
-      assert Macro.to_string(matching_where.expr) == "ilike(&0.label(), ^0)"
+      assert [%{params: [{"%ann%", _type}]} = matching_where] = matching.wheres
+      assert Macro.to_string(matching_where.expr) =~ ".label()"
     end
 
     test "searches a field of a source as a column" do
-      for queryable <- [{"archived_users", User}, "archived_users"] do
-        queryable |> from() |> OptionsQuery.list([search: "ann"], Keyword.put(@opts, :queryable, queryable))
+      %{} |> assigns(:archived_user) |> OptionsQuery.list([search: "ann"], @opts)
 
-        assert_received {:all, %Ecto.Query{wheres: [where]}}
-        assert Macro.to_string(where.expr) == "ilike(&0.name(), ^0)"
-      end
+      assert_received {:all, %Ecto.Query{from: %{source: {"archived_users", User}}, wheres: [where]}}
+      assert Macro.to_string(where.expr) == "ilike(&0.name(), ^0)"
     end
 
     test "ignores a blank search" do
-      User |> from() |> OptionsQuery.list([search: " "], @opts)
+      OptionsQuery.list(assigns(), [search: " "], @opts)
 
       assert_received {:all, %Ecto.Query{wheres: []}}
     end
 
     test "limits the options to the ids" do
-      User |> from() |> OptionsQuery.list([ids: [1, 2]], @opts)
+      OptionsQuery.list(assigns(), [ids: [1, "2", "invalid"]], @opts)
 
       assert_received {:all, %Ecto.Query{wheres: [where]}}
       assert Macro.to_string(where.expr) == "&0.id() in ^0"
+      assert [{[1, 2], _type}] = where.params
+    end
+  end
+
+  describe "list_by_key/2" do
+    test "loads equal options only once" do
+      Process.put(:users, [%User{id: 1, name: "Anna"}])
+      options_query = fn query, assigns -> where(query, [user], user.id > ^assigns.min_id) end
+      row = fn min_id -> %{options_query: options_query} |> assigns() |> Map.put(:min_id, min_id) end
+
+      assert OptionsQuery.list_by_key(%{a: row.(1), b: row.(1), c: row.(2)}, @opts) ==
+               %{a: [{"Anna", 1}], b: [{"Anna", 1}], c: [{"Anna", 1}]}
+
+      assert_received {:all, %Ecto.Query{wheres: [%{params: [{1, _type}]}]}}
+      assert_received {:all, %Ecto.Query{wheres: [%{params: [{2, _type}]}]}}
+      refute_received {:all, _query}
+    end
+
+    test "loads nothing without rows" do
+      assert OptionsQuery.list_by_key(%{}, @opts) == %{}
+      refute_received {:all, _query}
     end
   end
 
@@ -110,18 +141,18 @@ defmodule Backpex.Fields.OptionsQueryTest do
     test "loads one option more than the page to tell whether more follow" do
       Process.put(:users, for(id <- 1..3, do: %User{id: id, name: "User #{id}"}))
 
-      assert User |> from() |> OptionsQuery.page([limit: 2], @opts) == {[{"User 1", 1}, {"User 2", 2}], true}
+      assert OptionsQuery.page(assigns(), [limit: 2], @opts) == {[{"User 1", 1}, {"User 2", 2}], true}
       assert_received {:all, %Ecto.Query{limit: %{params: [{3, :integer}]}}}
 
       Process.put(:users, [%User{id: 1, name: "User 1"}])
 
-      assert User |> from() |> OptionsQuery.page([limit: 2], @opts) == {[{"User 1", 1}], false}
+      assert OptionsQuery.page(assigns(), [limit: 2], @opts) == {[{"User 1", 1}], false}
     end
 
     test "loads every option without a limit" do
       Process.put(:users, [%User{id: 1, name: "User 1"}])
 
-      assert User |> from() |> OptionsQuery.page([], @opts) == {[{"User 1", 1}], false}
+      assert OptionsQuery.page(assigns(), [], @opts) == {[{"User 1", 1}], false}
       assert_received {:all, %Ecto.Query{limit: nil}}
     end
   end
@@ -157,7 +188,7 @@ defmodule Backpex.Fields.OptionsQueryTest do
       assert OptionsQuery.handle_search(socket, %{"query" => 1}, &flunk/1) == socket
       assert OptionsQuery.handle_show_more(socket, &flunk/1) == socket
 
-      socket = %{socket | assigns: Map.delete(socket.assigns, :options_base_query)}
+      socket = %{socket | assigns: Map.delete(socket.assigns, :options_key)}
       socket = put_in(socket.assigns.field_options.query_limit, 2)
 
       assert OptionsQuery.handle_search(socket, %{"query" => "user"}, &flunk/1) == socket
@@ -165,14 +196,10 @@ defmodule Backpex.Fields.OptionsQueryTest do
     end
 
     defp socket(field_options) do
-      assigns = %{
-        __changed__: %{},
-        field_options: field_options,
-        options_base_query: from(User),
-        option_records: [],
-        search_input: "",
-        offset: 0
-      }
+      assigns =
+        field_options
+        |> assigns()
+        |> Map.merge(%{__changed__: %{}, options_key: :key, option_records: [], search_input: "", offset: 0})
 
       %Phoenix.LiveView.Socket{assigns: assigns}
     end
@@ -206,11 +233,40 @@ defmodule Backpex.Fields.OptionsQueryTest do
     end
   end
 
-  describe "count/3" do
-    test "counts the options of the search" do
-      User |> from() |> OptionsQuery.count([search: "ann"], @opts)
+  describe "count/1" do
+    test "counts all options" do
+      %{options_query: fn query, _assigns -> where(query, [user], user.id > 1) end} |> assigns() |> OptionsQuery.count()
 
       assert_received {:aggregate, %Ecto.SubQuery{query: %Ecto.Query{wheres: [_where], limit: nil}}}
     end
+  end
+
+  describe "same_value?/2" do
+    test "compares the submitted value with the stored one in its string form" do
+      assert OptionsQuery.same_value?(1, "1")
+      assert OptionsQuery.same_value?(1, 1)
+      refute OptionsQuery.same_value?(1, "01")
+      refute OptionsQuery.same_value?(nil, "")
+      # A crafted client can submit any params.
+      refute OptionsQuery.same_value?(1, %{"id" => "1"})
+      refute OptionsQuery.same_value?(1, ["1"])
+    end
+  end
+
+  describe "key/1" do
+    test "changes only with the options" do
+      options_query = fn query, assigns -> where(query, [user], user.id > ^assigns.min_id) end
+      assigns = %{options_query: options_query} |> assigns() |> Map.put(:min_id, 1)
+
+      assert OptionsQuery.key(assigns) == assigns |> Map.put(:search_input, "ann") |> OptionsQuery.key()
+      refute OptionsQuery.key(assigns) == assigns |> Map.put(:min_id, 2) |> OptionsQuery.key()
+    end
+  end
+
+  # The assigns of the component of a field with the given options.
+  defp assigns(field_options \\ %{}, name \\ :user) do
+    field_options = Map.merge(%{module: Backpex.Fields.BelongsTo, display_field: :name}, field_options)
+
+    %{field: {name, field_options}, field_options: field_options, live_resource: PostLive}
   end
 end

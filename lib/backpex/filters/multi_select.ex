@@ -1,9 +1,60 @@
+# quokka:skip-module-directive-reordering
 defmodule Backpex.Filters.MultiSelect do
+  @config_schema [
+    options: [
+      doc: "List of options as `{label, value}` tuples or function that receives the assigns and returns the list.",
+      type: {:or, [{:list, :any}, {:fun, 1}]},
+      required: true
+    ],
+    prompt: [
+      doc: """
+      The text that is shown while no option is selected or function that receives the assigns. Defaults to
+      `"Select options..."`.
+      """,
+      type: {:or, [:string, {:fun, 1}]}
+    ],
+    searchable: [
+      doc: """
+      Whether the filter renders `Backpex.HTML.Combobox.combobox/1`, whose popup has a search input that filters the
+      options, instead of `Backpex.HTML.Combobox.select/1`. Set it to `true` for options that grow with the data. It
+      depends on the options the filter can have, not on how many there are at the moment.
+      """,
+      type: :boolean,
+      default: false
+    ]
+  ]
+
   @moduledoc """
   The multi select filter renders a `Backpex.HTML.Combobox.select/1`, or a `Backpex.HTML.Combobox.combobox/1` with a
-  search input, for a given list of options, hence allowing the user to select multiple values.
+  search input, for a given list of options, hence allowing the user to select multiple values. It keeps the items
+  whose field has one of the selected values.
 
-  See the following example for an implementation of a multi select user filter.
+  The control shows how many values are selected, e.g. "3 selected", and the popup marks them.
+
+  ## Filter-specific options
+
+  See `Backpex.Filter` for general filter options.
+
+  #{NimbleOptions.docs(@config_schema)}
+
+  ## Example
+
+      def filters do
+        [
+          user_id: %{
+            module: Backpex.Filters.MultiSelect,
+            label: "User",
+            prompt: "Select user ...",
+            options: fn _assigns -> MyApp.Accounts.list_user_options() end
+          }
+        ]
+      end
+
+  ## Reusable filter modules
+
+  To reuse a multi select filter in several LiveResources, define a module that implements the
+  `c:Backpex.Filters.Select.options/1` and `c:Backpex.Filters.Select.prompt/0` callbacks and use it as the `:module` of
+  the filter. The `:options` and `:prompt` options of the filter take precedence over the callbacks.
 
       defmodule MyAppWeb.Filters.MultiUserSelect do
         use Backpex.Filters.MultiSelect
@@ -11,28 +62,31 @@ defmodule Backpex.Filters.MultiSelect do
         @impl Backpex.Filter
         def label, do: "User"
 
-        @impl Backpex.Filters.MultiSelect
+        @impl Backpex.Filters.Select
         def prompt, do: "Select user ..."
 
-        @impl Backpex.Filters.MultiSelect
-        def options, do: [
+        @impl Backpex.Filters.Select
+        def options(_assigns), do: [
           {"John Doe", "acdd1860-65ce-4ed6-a37c-433851cf68d7"},
           {"Jane Doe", "9d78ce5e-9334-4a6c-a076-f1e72522de2"}
         ]
       end
 
-  The control shows how many values are selected, e.g. "3 selected", and the popup marks them.
-
-  The filter renders a select without a search input. Implement `c:Backpex.Filters.Select.searchable/0` to return
-  `true` for a combobox with a search input, e.g. for options that grow with the data.
+  Implement `c:Backpex.Filters.Select.searchable/0` to return `true` instead of setting the `:searchable` option.
 
   > #### `use Backpex.Filters.MultiSelect` {: .info}
   >
-  > When you `use Backpex.Filters.MultiSelect`, the `Backpex.Filters.MultiSelect` module will set `@behavior Backpex.Filters.Select`. In addition it will add a `render` and `render_form` function in order to display the corresponding filter.
+  > When you `use Backpex.Filters.MultiSelect`, the `Backpex.Filters.MultiSelect` module will set
+  > `@behavior Backpex.Filters.Select`. In addition it will delegate the callbacks of `Backpex.Filter` to
+  > `Backpex.Filters.MultiSelect`, so you can override any of them.
   """
   use BackpexWeb, :filter
+  use Backpex.Filter, config_schema: @config_schema
 
+  alias Backpex.Filters.Select
   alias Backpex.HTML.Combobox
+
+  require Backpex
 
   @doc """
   The list of options for the multi select filter.
@@ -49,67 +103,111 @@ defmodule Backpex.Filters.MultiSelect do
       alias Backpex.Filters.MultiSelect, as: MultiSelectFilter
 
       @impl Backpex.Filter
-      def type(_assigns), do: {:array, :string}
+      def config_schema, do: MultiSelectFilter.module_config_schema(&options/1, &prompt/0, searchable())
 
       @impl Backpex.Filter
-      def changeset(changeset, field, assigns) do
-        MultiSelectFilter.changeset(changeset, field, options(assigns))
-      end
+      defdelegate type(filter, assigns), to: MultiSelectFilter
 
       @impl Backpex.Filter
-      defdelegate query(query, attribute, value, assigns), to: MultiSelectFilter
+      defdelegate changeset(changeset, filter, assigns), to: MultiSelectFilter
 
       @impl Backpex.Filter
-      def render(assigns) do
-        assigns = assign(assigns, :options, options(assigns))
-        MultiSelectFilter.render(assigns)
-      end
+      defdelegate condition(filter, value, assigns), to: MultiSelectFilter
 
       @impl Backpex.Filter
-      def render_form(assigns) do
-        assigns =
-          assigns
-          |> assign(:options, options(assigns))
-          |> assign(:prompt, prompt())
-          |> assign(:searchable, searchable())
+      defdelegate render(assigns), to: MultiSelectFilter
 
-        MultiSelectFilter.render_form(assigns)
-      end
+      @impl Backpex.Filter
+      defdelegate render_form(assigns), to: MultiSelectFilter
 
       # The filter has the behaviour of the select filter, which declares the callback.
       @impl Backpex.Filters.Select
       def searchable, do: false
 
-      defoverridable type: 1, changeset: 3, query: 4, render: 1, render_form: 1, searchable: 0
+      defoverridable config_schema: 0,
+                     type: 2,
+                     changeset: 3,
+                     condition: 3,
+                     render: 1,
+                     render_form: 1,
+                     searchable: 0
     end
   end
 
-  attr :value, :any, required: true
-  attr :options, :list, required: true
+  @doc false
+  # The config schema of a module that uses this module: its callbacks are the defaults of the options.
+  def module_config_schema(options_fun, prompt_fun, searchable),
+    do: Select.put_callback_defaults(@config_schema, options_fun, prompt_fun, searchable)
 
+  @impl Backpex.Filter
+  def type(_filter, _assigns), do: {:array, :string}
+
+  @doc """
+  Validates that all selected values exist in the options list.
+
+  Returns the changeset unchanged if all values are valid, or adds an error if any value is not found in options.
+  """
+  @impl Backpex.Filter
+  def changeset(changeset, {field, _config} = filter, assigns) do
+    valid_values = filter |> Select.options(assigns) |> Enum.map(fn {_label, value} -> to_string(value) end)
+
+    Ecto.Changeset.validate_change(changeset, field, fn _field, values ->
+      invalid_option_errors(values || [], valid_values, field)
+    end)
+  end
+
+  defp invalid_option_errors(values, valid_values, field) do
+    if Enum.all?(values, &(to_string(&1) in valid_values)),
+      do: [],
+      else: [{field, "contains invalid options"}]
+  end
+
+  @doc """
+  Returns the expression that keeps the items whose field has one of the selected values, or `nil` if no value is
+  selected.
+
+  ## Examples
+
+      iex> import Backpex.Expr
+      iex> Backpex.Filters.MultiSelect.condition({:status, %{}}, ["open", "pending"], %{}) ==
+      ...>   expr(status in ["open", "pending"])
+      true
+      iex> Backpex.Filters.MultiSelect.condition({:status, %{}}, [], %{})
+      nil
+
+  """
+  @impl Backpex.Filter
+  def condition(_filter, [], _assigns), do: nil
+  def condition({field, _config}, values, _assigns), do: expr(ref(^field) in ^values)
+
+  attr :filter, :any, required: true, doc: "the filter"
+  attr :value, :any, required: true, doc: "the selected values"
+
+  @impl Backpex.Filter
   def render(assigns) do
-    assigns = assign(assigns, :label, option_value_to_label(assigns.options, assigns.value))
+    assigns = assign(assigns, :label, option_value_to_label(Select.options(assigns.filter, assigns), assigns.value))
 
     ~H"""
     {@label}
     """
   end
 
-  attr :form, :any, required: true
-  attr :field, :atom, required: true
-  attr :value, :any, required: true
-  attr :options, :list, required: true
-  attr :prompt, :string, required: true
-  attr :errors, :list, default: []
+  attr :filter, :any, required: true, doc: "the filter"
+  attr :form, :any, required: true, doc: "the filter form"
+  attr :field, :atom, required: true, doc: "the name of the filter"
+  attr :value, :any, required: true, doc: "the selected values"
+  attr :live_resource, :atom, required: true, doc: "the LiveResource"
   attr :label, :string, default: nil, doc: "the label of the filter, the accessible name of the combobox"
+  attr :errors, :list, default: [], doc: "the errors of the values"
 
-  attr :searchable, :boolean,
-    default: false,
-    doc: "whether the filter renders a combobox with a search input instead of a select"
-
-  attr :live_resource, :atom, default: nil
-
+  @impl Backpex.Filter
   def render_form(assigns) do
+    assigns =
+      assigns
+      |> assign(:options, Select.options(assigns.filter, assigns))
+      |> assign(:prompt, prompt(assigns.filter, assigns))
+      |> assign(:searchable, Select.searchable?(assigns.filter))
+
     ~H"""
     <Combobox.field_select
       id={@form[@field].id}
@@ -121,7 +219,7 @@ defmodule Backpex.Filters.MultiSelect do
       size="sm"
       class="mt-2"
       placeholder={to_string(@prompt)}
-      search={@searchable == true}
+      search={@searchable}
       errors={@errors}
       live_resource={@live_resource}
       aria-label={@label || to_string(@prompt)}
@@ -130,28 +228,15 @@ defmodule Backpex.Filters.MultiSelect do
   end
 
   @doc """
-  Validates that all selected values exist in the options list.
-
-  Returns the changeset unchanged if all values are valid, or adds an error if any value is not found in options.
+  Returns the prompt of a multi select filter: its `:prompt` option, the result of it if it is a function, or
+  `"Select options..."`.
   """
-  def changeset(changeset, field, options) do
-    valid_values = Enum.map(options, fn {_label, value} -> to_string(value) end)
-
-    Ecto.Changeset.validate_change(changeset, field, fn _field, values ->
-      validate_subset(values || [], valid_values, field)
-    end)
-  end
-
-  defp validate_subset(values, valid_values, field) do
-    if Enum.all?(values, &(to_string(&1) in valid_values)),
-      do: [],
-      else: [{field, "contains invalid options"}]
-  end
-
-  def query(query, _attribute, [], _assigns), do: query
-
-  def query(query, attribute, values, _assigns) do
-    where(query, [x], field(x, ^attribute) in ^values)
+  def prompt({_name, config}, assigns) do
+    case Map.get(config, :prompt) do
+      nil -> Backpex.__("Select options...", assigns[:live_resource])
+      prompt when is_function(prompt, 1) -> prompt.(assigns)
+      prompt -> prompt
+    end
   end
 
   @doc """

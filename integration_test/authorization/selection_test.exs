@@ -150,7 +150,7 @@ defmodule Backpex.Integration.Authorization.SelectionTest do
       |> assert_has("button[phx-value-action-key='user_soft_delete'][title='#{@empty_selection_title}']")
     end
 
-    test "a row that left the item query's scope leaves the selection too", %{user: user, session: session} do
+    test "a row that left the scope of the LiveResource leaves the selection too", %{user: user, session: session} do
       # An update can take a row out of scope just as a delete removes it. Re-reading it returns nothing, so it must not
       # linger in `items` or `selected_items` as `nil`.
       user |> Ecto.Changeset.change(deleted_at: DateTime.utc_now(:second)) |> Repo.update!()
@@ -196,7 +196,7 @@ defmodule Backpex.Integration.Authorization.SelectionTest do
       %{session: session, off_page_user: off_page_user}
     end
 
-    test "updates the total and shifts the rows when it leaves the item query's scope", %{
+    test "updates the total and shifts the rows when it leaves the scope of the LiveResource", %{
       session: session,
       off_page_user: off_page_user
     } do

@@ -26,6 +26,7 @@ All upgrade guides are at `guides/upgrading/` in the Backpex repository (also av
 
 | Version | File |
 |---------|------|
+| 0.26 | `guides/upgrading/v0.26.md` |
 | 0.25 | `guides/upgrading/v0.25.md` |
 | 0.24 | `guides/upgrading/v0.24.md` |
 | 0.23 | `guides/upgrading/v0.23.md` |

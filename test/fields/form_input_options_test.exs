@@ -5,14 +5,14 @@ defmodule Backpex.Fields.FormInputOptionsTest do
 
   alias Backpex.Fields
 
-  defmodule EmptyRepo do
+  defmodule EmptyAdapter do
     @moduledoc false
-    def all(_query), do: []
+    def read(_query), do: {:ok, []}
   end
 
   defmodule CategoryLive do
     @moduledoc false
-    def adapter_config(:repo), do: EmptyRepo
+    def config(:adapter), do: EmptyAdapter
     def translate({msg, _opts}), do: msg
   end
 
@@ -23,7 +23,6 @@ defmodule Backpex.Fields.FormInputOptionsTest do
 
   @belongs_to_assigns [
     live_resource: CategoryLive,
-    queryable: "categories",
     owner_key: :category_id,
     related_key: :id,
     display_field_form: :name
@@ -226,6 +225,7 @@ defmodule Backpex.Fields.FormInputOptionsTest do
     assigns =
       [
         name: name,
+        field: {name, field_options},
         field_options: field_options,
         form: Phoenix.Component.to_form(%{}, as: :change),
         live_resource: nil,

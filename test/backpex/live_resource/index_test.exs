@@ -10,7 +10,9 @@ defmodule Backpex.LiveResource.IndexTest do
 
   defmodule FailingAdapter do
     @moduledoc false
-    defdelegate get(primary_value, fields, assigns, live_resource), to: StubAdapter
+    defdelegate supports?(live_resource, feature), to: StubAdapter
+    defdelegate read(query), to: StubAdapter
+    defdelegate describe(path, live_resource), to: StubAdapter
 
     def change(item, attrs, _fields, _assigns, _live_resource, _opts), do: {:changeset, item, attrs}
 
@@ -63,14 +65,15 @@ defmodule Backpex.LiveResource.IndexTest do
 
   defmodule DataMetric do
     @moduledoc false
-    def data(metric, assigns) do
-      send(self(), {:metric_data, metric, assigns})
+    def data(metric, query, assigns) do
+      send(self(), {:metric_data, metric, query, assigns})
       {:balance, assigns.filter_values}
     end
   end
 
   defmodule MetricsLive do
     @moduledoc false
+    def config(:adapter), do: StubAdapter
     def config(:persist), do: []
     def adapter_config(:schema), do: nil
     def filters(_assigns), do: []
@@ -82,10 +85,10 @@ defmodule Backpex.LiveResource.IndexTest do
     def config(:persist), do: []
     def adapter_config(:schema), do: nil
     def filters(_assigns), do: []
-    def metrics, do: [total: %{module: Value, select: :likes}]
+    def metrics, do: [total: %{module: Value, aggregate: :count}]
   end
 
-  defmodule MetricWithoutSelectLive do
+  defmodule MetricWithoutAggregateLive do
     @moduledoc false
     def config(:persist), do: []
     def adapter_config(:schema), do: nil
@@ -312,27 +315,27 @@ defmodule Backpex.LiveResource.IndexTest do
 
       assert assigns.items == [updated_item]
       assert [balance: %{data: {:balance, %{status: ["open"]}}}] = assigns.metrics
-      assert_received {:metric_data, %{label: "Balance"}, _assigns}
+      assert_received {:metric_data, %{label: "Balance"}, %Backpex.Query{}, _assigns}
     end
   end
 
   defmodule FilterLive do
     @moduledoc false
-    def filters(_assigns), do: [published: %{module: VisibleFilter}]
+    def filters(_assigns), do: [published: %{module: VisibleFilter, label: "Published"}]
   end
 
   describe "assign_active_filters/1" do
     test "evaluates the filters with the assigns of the render" do
       assigns = %{__changed__: %{}, live_resource: FilterLive, filters: [], show_filter: true}
 
-      assert %{filters: [published: %{module: VisibleFilter}], __changed__: changed} =
+      assert %{filters: [published: %{module: VisibleFilter, label: "Published"}], __changed__: changed} =
                Index.assign_active_filters(assigns)
 
       assert Map.has_key?(changed, :filters)
     end
 
     test "keeps the filters unchanged when they are the same" do
-      filters = [published: %{module: VisibleFilter}]
+      filters = [published: %{module: VisibleFilter, label: "Published"}]
       assigns = %{__changed__: %{}, live_resource: FilterLive, filters: filters, show_filter: true}
 
       assert %{filters: ^filters, __changed__: changed} = Index.assign_active_filters(assigns)
@@ -340,8 +343,49 @@ defmodule Backpex.LiveResource.IndexTest do
     end
   end
 
+  defmodule Tag do
+    @moduledoc false
+    use Ecto.Schema
+
+    embedded_schema do
+      field :post_id, :integer
+    end
+  end
+
+  defmodule TaggedPost do
+    @moduledoc false
+    use Ecto.Schema
+
+    embedded_schema do
+      has_many :tags, Backpex.LiveResource.IndexTest.Tag, foreign_key: :post_id
+    end
+  end
+
+  defmodule TaggedPostLive do
+    @moduledoc false
+    def config(:adapter), do: Backpex.Adapters.Ecto
+  end
+
+  describe "handle_info/2 with an association of a form in a modal" do
+    test "puts it into the changeset and keeps it for the next changeset" do
+      changeset = Ecto.Changeset.change(%TaggedPost{id: 1, tags: []})
+      socket = socket(TaggedPostLive, %{id: 1}, %{changeset: changeset, assocs: [other: []]})
+
+      assert {:noreply, %{assigns: assigns}} = Index.handle_info({:put_assoc, {:tags, [%{post_id: 1}]}}, socket)
+
+      assert [%Ecto.Changeset{action: :insert}] = assigns.changeset.changes.tags
+      assert Enum.sort(assigns.assocs) == [other: [], tags: [%{post_id: 1}]]
+    end
+
+    test "ignores it without an open modal" do
+      socket = socket(TaggedPostLive, %{id: 1}, %{changeset: nil})
+
+      assert Index.handle_info({:put_assoc, {:tags, []}}, socket) == {:noreply, socket}
+    end
+  end
+
   describe "handle_event/3 toggling metrics" do
-    test "gets the data of a metric that implements data/2 from the assigns" do
+    test "gets the data of a metric that implements data/3 from the query and the assigns" do
       socket =
         socket(MetricsLive, %{id: 1}, %{
           metric_visibility: %{to_string(MetricsLive) => false},
@@ -352,7 +396,7 @@ defmodule Backpex.LiveResource.IndexTest do
       assert {:noreply, %{assigns: assigns}} = Index.handle_event("toggle_metrics", %{}, socket)
 
       assert [balance: %{data: {:balance, %{status: ["open"]}}}] = assigns.metrics
-      assert_received {:metric_data, %{label: "Balance"}, %{current_user: :user, filter_values: %{status: ["open"]}}}
+      assert_received {:metric_data, %{label: "Balance"}, %Backpex.Query{resource: MetricsLive}, %{current_user: :user}}
     end
 
     test "leaves out the data while the metrics are hidden" do
@@ -363,13 +407,12 @@ defmodule Backpex.LiveResource.IndexTest do
 
       assert [balance: metric] = assigns.metrics
       refute Map.has_key?(metric, :data)
-      refute_received {:metric_data, _metric, _assigns}
+      refute_received {:metric_data, _metric, _query, _assigns}
     end
   end
 
   describe "handle_event/3 toggling metrics with an invalid metric" do
-    # Before, the missing key raised a `KeyError`: `:select` when the data was loaded, `:label` in the render.
-    for {live_resource, key} <- [{MetricWithoutLabelLive, :label}, {MetricWithoutSelectLive, :select}] do
+    for {live_resource, key} <- [{MetricWithoutLabelLive, :label}, {MetricWithoutAggregateLive, :aggregate}] do
       test "raises a configuration error for a value metric without #{inspect(key)}" do
         live_resource = unquote(live_resource)
 

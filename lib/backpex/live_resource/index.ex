@@ -4,7 +4,6 @@ defmodule Backpex.LiveResource.Index do
 
   import Phoenix.Component
 
-  alias Backpex.Adapters.Ecto, as: EctoAdapter
   alias Backpex.Authorization
   alias Backpex.FilterValidation
   alias Backpex.ItemAction
@@ -104,10 +103,11 @@ defmodule Backpex.LiveResource.Index do
   end
 
   # credo:disable-for-this-file Credo.Check.Design.DuplicatedCode
-  # Without a changeset (no modal is open) there is nothing to put the association into: the message falls through to
-  # the catch-all clause.
-  def handle_info({:put_assoc, {key, value} = _assoc}, %{assigns: %{changeset: %Ecto.Changeset{}}} = socket) do
-    changeset = Ecto.Changeset.put_assoc(socket.assigns.changeset, key, value)
+  # Without a changeset (no modal is open) there is nothing to put the association into.
+  def handle_info({:put_assoc, _assoc}, %{assigns: %{changeset: nil}} = socket), do: noreply(socket)
+
+  def handle_info({:put_assoc, {key, value} = _assoc}, %{assigns: %{changeset: changeset}} = socket) do
+    changeset = Resource.put_assoc(changeset, key, value, socket.assigns.live_resource)
     assocs = Map.get(socket.assigns, :assocs, []) |> Keyword.put(key, value)
 
     socket
@@ -646,7 +646,7 @@ defmodule Backpex.LiveResource.Index do
 
     case Resource.get(primary_value, fields, socket.assigns, live_resource) do
       {:ok, nil} ->
-        # The row left the item query's scope between the broadcast and this read. Treat it like a
+        # The row left the scope of the LiveResource between the broadcast and this read. Treat it like a
         # deletion rather than putting `nil` into `items` or `selected_items`, where it would reach
         # the user's `can?/3` on the next render.
         socket
@@ -681,7 +681,7 @@ defmodule Backpex.LiveResource.Index do
   end
 
   # A row on this page always needs a refresh. For any other row, a broadcast cannot tell whether
-  # the record was ever in this view's scope: with a scoped item query most of them never were, and
+  # the record was ever in this view's scope: with a `scope/1` most of them never were, and
   # a full refresh for each would re-run the list and metrics queries for nothing. Recount instead,
   # and refresh only when the count moved — the row was on another page, so the total, the metrics
   # and possibly the rows on this page have shifted. An updated row that is not on this page is
@@ -789,7 +789,7 @@ defmodule Backpex.LiveResource.Index do
     |> assign(:item, item)
     |> apply_index()
     |> assign(:changeset_function, changeset_function)
-    |> assign_changeset(changeset_function, item, action.module.fields(), :resource_action)
+    |> LiveResource.assign_changeset(changeset_function, item, action.module.fields(), :resource_action)
   end
 
   defp resource_actions(live_resource) do
@@ -814,8 +814,7 @@ defmodule Backpex.LiveResource.Index do
 
     init_order = maybe_override_init_order(resource_default_order, params, persisted.order, orderable_fields)
 
-    filters = LiveResource.validated_active_filters(socket.assigns)
-    schema = live_resource.adapter_config(:schema)
+    filters = LiveResource.active_filters(socket.assigns)
 
     # Build filter changeset from URL params and extract valid values
     raw_filter_params =
@@ -839,13 +838,15 @@ defmodule Backpex.LiveResource.Index do
       )
       |> maybe_put_search(PaginationValidation.validate_search(params))
 
-    count_criteria = [
-      search: LiveResource.search_options(query_options, fields, schema),
-      filter_values: filter_values,
-      filter_configs: filters
-    ]
+    filter_assigns =
+      Map.merge(socket.assigns, %{query_options: query_options, filter_values: filter_values, filters: filters})
 
-    {:ok, item_count} = Resource.count(count_criteria, fields, socket.assigns, live_resource)
+    {:ok, item_count} =
+      fields
+      |> Resource.items_query(filter_assigns, live_resource)
+      |> LiveResource.filter_query(filter_assigns)
+      |> Resource.count()
+
     total_pages = LiveResource.calculate_total_pages(item_count, query_options.per_page)
 
     # Clamp page to valid range now that we know total_pages
@@ -969,14 +970,6 @@ defmodule Backpex.LiveResource.Index do
     assign(socket, :return_to, Router.get_path(socket, live_resource, params, :index, return_to_options))
   end
 
-  # TODO: move to common module
-  defp assign_changeset(socket, changeset_function, item, fields, live_action) do
-    metadata = Resource.build_changeset_metadata(socket.assigns)
-    changeset = changeset_function.(item, LiveResource.default_attrs(live_action, fields, socket.assigns), metadata)
-
-    assign(socket, :changeset, changeset)
-  end
-
   defp maybe_put_search(query_options, ""), do: query_options
   defp maybe_put_search(query_options, search), do: Map.put(query_options, :search, search)
 
@@ -1027,22 +1020,21 @@ defmodule Backpex.LiveResource.Index do
   end
 
   defp count_items(socket) do
-    %{live_resource: live_resource, query_options: query_options, fields: fields} = socket.assigns
+    {:ok, item_count} = socket |> filtered_query() |> Resource.count()
 
-    schema = live_resource.adapter_config(:schema)
-    filters = LiveResource.active_filters(socket.assigns)
-
-    # Use the already-validated filter_values from assigns
-    filter_values = Map.get(socket.assigns, :filter_values, %{})
-
-    count_criteria = [
-      search: LiveResource.search_options(query_options, fields, schema),
-      filter_values: filter_values,
-      filter_configs: filters
-    ]
-
-    {:ok, item_count} = Resource.count(count_criteria, fields, socket.assigns, live_resource)
     item_count
+  end
+
+  # The items of the index view on all pages: after the search and the already-validated filter values, except the ones
+  # of the `ignored` filters.
+  defp filtered_query(socket, ignored \\ []) do
+    %{live_resource: live_resource, fields: fields} = socket.assigns
+    filters = socket.assigns |> LiveResource.active_filters() |> Keyword.drop(ignored)
+    assigns = Map.put(socket.assigns, :filters, filters)
+
+    fields
+    |> Resource.items_query(socket.assigns, live_resource)
+    |> LiveResource.filter_query(assigns)
   end
 
   defp refresh_items(socket, item_count \\ nil) do
@@ -1061,65 +1053,39 @@ defmodule Backpex.LiveResource.Index do
   end
 
   defp maybe_assign_metrics(socket) do
-    %{
-      live_resource: live_resource,
-      query_options: query_options,
-      metric_visibility: metric_visibility,
-      fields: fields
-    } = socket.assigns
+    %{live_resource: live_resource, metric_visibility: metric_visibility} = socket.assigns
+    metrics = live_resource.metrics() |> Backpex.Metric.validate_configs!(live_resource)
 
-    schema = live_resource.adapter_config(:schema)
-    filters = LiveResource.active_filters(socket.assigns)
-
-    # Use the already-validated filter_values from assigns
-    filter_values = Map.get(socket.assigns, :filter_values, %{})
-
-    criteria = [
-      search: LiveResource.search_options(query_options, fields, schema),
-      filter_values: filter_values,
-      filter_configs: filters
-    ]
+    data =
+      if metrics != [] and Backpex.Metric.metrics_visible?(metric_visibility, live_resource),
+        do: metrics_data(socket, metrics),
+        else: %{}
 
     metrics =
-      live_resource.metrics()
-      |> Backpex.Metric.validate_configs!(live_resource)
-      |> Enum.map(fn {key, metric} ->
-        case Backpex.Metric.metrics_visible?(metric_visibility, live_resource) do
-          true ->
-            {key, Map.put(metric, :data, metric_data(metric, criteria, socket.assigns))}
-
-          _visible ->
-            {key, metric}
+      Enum.map(metrics, fn {key, metric} ->
+        case Map.fetch(data, key) do
+          {:ok, data} -> {key, Map.put(metric, :data, data)}
+          :error -> {key, metric}
         end
       end)
 
-    socket
-    |> assign(metrics: metrics)
+    assign(socket, metrics: metrics)
   end
 
-  defp metric_data(%{module: module} = metric, criteria, assigns) do
-    if Code.ensure_loaded?(module) and function_exported?(module, :data, 2) do
-      module.data(metric, assigns)
-    else
-      %{live_resource: live_resource, fields: fields} = assigns
-      repo = live_resource.adapter_config(:repo)
-
-      criteria
-      |> EctoAdapter.list_query(fields, assigns, live_resource)
-      |> Ecto.Query.exclude(:select)
-      |> Ecto.Query.exclude(:preload)
-      |> Ecto.Query.exclude(:group_by)
-      |> module.query(metric.select, repo)
-    end
+  # The metrics that ignore the same filters share a query, see the `:ignore_filters` option of `Backpex.Metric`.
+  defp metrics_data(socket, metrics) do
+    metrics
+    |> Enum.group_by(fn {_key, metric} -> Map.get(metric, :ignore_filters, []) end)
+    |> Enum.reduce(%{}, fn {ignored, metrics}, data ->
+      Map.merge(data, Resource.metrics(metrics, filtered_query(socket, ignored), socket.assigns))
+    end)
   end
 
   defp assign_items(socket) do
-    %{assigns: %{live_resource: live_resource, fields: fields} = assigns} = socket
-
     {:ok, items} =
-      assigns
-      |> LiveResource.build_criteria()
-      |> Resource.list(fields, assigns, live_resource)
+      socket.assigns
+      |> LiveResource.index_query(socket.assigns.fields)
+      |> Resource.read()
 
     socket
     |> assign(:items, items)

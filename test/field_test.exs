@@ -233,14 +233,15 @@ defmodule Backpex.FieldTest do
   defmodule OptionsRepo do
     @moduledoc false
     # Only the author with the id 1 is an option.
-    def exists?(query) do
-      send(self(), {:exists?, query})
-      Enum.any?(query.wheres, &match?([{[1], _type}], &1.params))
+    def all(query) do
+      send(self(), {:all, query})
+      if Enum.any?(query.wheres, &match?([{[1], _type}], &1.params)), do: [%Author{id: 1}], else: []
     end
   end
 
   defmodule ArticleLive do
     @moduledoc false
+    def config(:adapter), do: Backpex.Adapters.Ecto
     def adapter_config(:schema), do: Article
     def adapter_config(:repo), do: OptionsRepo
   end
@@ -257,7 +258,7 @@ defmodule Backpex.FieldTest do
 
       assert BelongsTo.index_editable_change(field, "1", assigns) == %{author_id: "1"}
       assert_received {:options_query, %{current_user: :user}}
-      assert_received {:exists?, _query}
+      assert_received {:all, _query}
     end
 
     test "refuses a value of a belongs to field that is not an option" do
@@ -273,7 +274,7 @@ defmodule Backpex.FieldTest do
       assigns = %{live_resource: ArticleLive, field_options: %{}}
 
       assert BelongsTo.index_editable_change({:author, %{}}, "", assigns) == %{author_id: ""}
-      refute_received {:exists?, _query}
+      refute_received {:all, _query}
     end
   end
 
@@ -395,6 +396,24 @@ defmodule Backpex.FieldTest do
       socket = item |> field_socket(field_options) |> put_current_item(1, %{item | locked: true})
 
       assert_not_saved(socket)
+    end
+  end
+
+  describe "use Backpex.Field" do
+    test "refuses to compile a field that still defines before_changeset/6" do
+      code = """
+      defmodule Backpex.FieldTest.RepoField do
+        use Backpex.Field
+
+        def before_changeset(changeset, _attrs, _metadata, _repo, _field, _assigns), do: changeset
+      end
+      """
+
+      assert_raise CompileError,
+                   ~r/defines before_changeset\/6, but the callback no longer receives the repo.*upgrading to v0\.26/s,
+                   fn ->
+                     Code.compile_string(code)
+                   end
     end
   end
 

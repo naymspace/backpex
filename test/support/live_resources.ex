@@ -7,17 +7,37 @@ defmodule Backpex.Test.StubAdapter do
   """
 
   @doc """
+  The stub runs every query itself: `read/1` takes the primary value from the filter.
+  """
+  def supports?(_live_resource, _feature), do: true
+
+  @doc """
   Reads one record from the fake store in `assigns.stub_records`, a map of primary value to record.
 
-  `Backpex.Resource.reload/4` — and therefore every item action execution gate — goes through this,
-  so a test can make a record change or vanish between selecting it and acting on it just by
-  handing the gate a different store. A primary value the store does not know returns `{:ok, nil}`,
-  which is what a deleted or out-of-scope row looks like.
+  `Backpex.Resource.get/4` and `Backpex.Resource.reload/4` — and therefore every item action execution gate — read
+  through this, so a test can make a record change or vanish between selecting it and acting on it just by handing the
+  gate a different store. A primary value the store does not know returns no item, which is what a deleted or
+  out-of-scope row looks like.
   """
-  def get(primary_value, _fields, assigns, _live_resource) do
+  def read(%Backpex.Query{filter: %Backpex.Expr.Call{name: :==, args: [_ref, primary_value]}, context: context}) do
     send(self(), {:adapter, :get, primary_value})
 
-    {:ok, assigns |> Map.get(:stub_records, %{}) |> Map.get(primary_value)}
+    record = context |> Map.get(:assigns, %{}) |> Map.get(:stub_records, %{}) |> Map.get(primary_value)
+
+    if record, do: {:ok, [record]}, else: {:ok, []}
+  end
+
+  @doc """
+  Describes the primary key and the integer field `x`, which tests update with `Backpex.Resource.update_all/5`.
+  """
+  def describe(_path, live_resource) do
+    primary_key = live_resource.config(:primary_key)
+
+    %Backpex.Adapter.Description{
+      primary_key: [primary_key],
+      fields: %{primary_key => %{type: :any, primitive: :any}, x: %{type: :integer, primitive: :integer}},
+      relationships: %{}
+    }
   end
 
   def change(item, attrs, _fields, _assigns, _live_resource, opts) do
@@ -45,16 +65,20 @@ defmodule Backpex.Test.StubAdapter do
     {:ok, item}
   end
 
+  @doc """
+  Deletes nothing, but reports `{:error, :foreign_key_violation}` like a database would if an item has
+  `referenced?: true`.
+  """
   def delete_all(items, _live_resource) do
     send(self(), {:adapter, :delete_all, items})
 
-    {:ok, items}
+    if Enum.any?(items, &Map.get(&1, :referenced?)), do: {:error, :foreign_key_violation}, else: {:ok, items}
   end
 
-  def update_all(items, updates, _live_resource) do
-    send(self(), {:adapter, :update_all, items, updates})
+  def update_all(items, changes, _live_resource) do
+    send(self(), {:adapter, :update_all, items, changes})
 
-    {length(items), nil}
+    {:ok, length(items)}
   end
 end
 
@@ -165,7 +189,8 @@ defmodule Backpex.Test.LiveResources do
   defmodule TenantScoped do
     @moduledoc """
     Authorizes everything and broadcasts an item on the topic of its `:tenant`, `"tenant:<tenant>"`, or on those of its
-    `:tenants`, instead of the default topic. It is its own adapter: an update applies the attrs, so an update can move an item to another tenant.
+    `:tenants`, instead of the default topic. It is its own adapter: an update applies the attrs, so an update can move
+    an item to another tenant.
     """
     def config(:adapter), do: __MODULE__
     def config(:primary_key), do: :id
@@ -175,10 +200,19 @@ defmodule Backpex.Test.LiveResources do
     def broadcast_topics(%{tenants: tenants}), do: Enum.map(tenants, &"tenant:#{&1}")
     def broadcast_topics(%{tenant: tenant}), do: ["tenant:#{tenant}"]
 
+    defdelegate supports?(live_resource, feature), to: StubAdapter
     defdelegate change(item, attrs, fields, assigns, live_resource, opts), to: StubAdapter
     defdelegate insert(change, live_resource), to: StubAdapter
     defdelegate delete_all(items, live_resource), to: StubAdapter
-    defdelegate update_all(items, updates, live_resource), to: StubAdapter
+    defdelegate update_all(items, changes, live_resource), to: StubAdapter
+
+    def describe(_path, _live_resource) do
+      %Backpex.Adapter.Description{
+        primary_key: [:id],
+        fields: %{id: %{type: :integer, primitive: :integer}, tenant: %{type: :string, primitive: :string}},
+        relationships: %{}
+      }
+    end
 
     def update({:changeset, item, attrs}, _live_resource), do: {:ok, Map.merge(item, attrs)}
   end

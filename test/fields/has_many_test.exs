@@ -66,7 +66,7 @@ defmodule Backpex.Fields.HasManyTest do
     def translate({msg, _opts}), do: msg
   end
 
-  describe "before_changeset/6" do
+  describe "before_changeset/5" do
     test "selects all items of the options query" do
       options_query = fn query, assigns -> where(query, [tag], tag.tenant_id == ^assigns.tenant_id) end
       field = {:tags, %{module: HasMany, display_field: :id, live_resource: TagLive, options_query: options_query}}
@@ -75,21 +75,28 @@ defmodule Backpex.Fields.HasManyTest do
       changeset =
         %Post{}
         |> Ecto.Changeset.change()
-        |> HasMany.before_changeset(%{"tags_select_all" => ""}, [], TagsRepo, field, assigns)
+        |> HasMany.before_changeset(%{"tags_select_all" => ""}, [], field, assigns)
 
       assert_received {:all, %Ecto.Query{wheres: [%{params: [{1, _type}]}]}}
       assert [%Ecto.Changeset{data: %Tag{id: nil}}, %Ecto.Changeset{data: %Tag{id: 1}}] = changeset.changes.tags
     end
   end
 
-  describe "before_changeset/6 without a live resource" do
+  defmodule BoardLive do
+    @moduledoc false
+    def config(:adapter), do: Backpex.Adapters.Ecto
+    def adapter_config(:schema), do: Backpex.Fields.HasManyTest.Board
+    def adapter_config(:repo), do: Backpex.Fields.HasManyTest.TagsRepo
+  end
+
+  describe "before_changeset/5 without a live resource" do
     test "loads the selected items by the primary key of the association's schema" do
       field = {:archived_tags, %{module: HasMany, display_field: :id}}
 
       changeset =
         %Board{}
         |> Ecto.Changeset.change()
-        |> HasMany.before_changeset(%{"archived_tags" => ["", "1"]}, [], TagsRepo, field, %{})
+        |> HasMany.before_changeset(%{"archived_tags" => ["", "1"]}, [], field, %{live_resource: BoardLive})
 
       assert_received {:all, %Ecto.Query{from: %{source: {"archived_tags", Tag}}, wheres: [%{params: [{[1], _type}]}]}}
 
@@ -99,10 +106,10 @@ defmodule Backpex.Fields.HasManyTest do
     test "raises when the schema of the association has no single primary key" do
       field = {:pins, %{module: HasMany, display_field: :board_id}}
 
-      assert_raise ArgumentError, ~r/The schema of the field pins has no single primary key/, fn ->
+      assert_raise ArgumentError, ~r/The related items of the field pins have no single primary key/, fn ->
         %Board{}
         |> Ecto.Changeset.change()
-        |> HasMany.before_changeset(%{"pins" => ["1"]}, [], TagsRepo, field, %{})
+        |> HasMany.before_changeset(%{"pins" => ["1"]}, [], field, %{live_resource: BoardLive})
       end
     end
   end

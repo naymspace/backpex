@@ -56,11 +56,11 @@ defmodule Backpex.Integration.Form.SaveTest do
       assert Repo.get(User, user.id).username == "locked"
     end
 
-    test "returns to the index with a message when it has left the scope of the item query", %{
+    test "returns to the index with a message when it has left the scope of the LiveResource", %{
       user: user,
       session: session
     } do
-      # `Backpex.Test.UserLive.item_query/3` hides soft-deleted users.
+      # `Backpex.Test.UserLive.scope/1` hides soft-deleted users.
       user |> Ecto.Changeset.change(deleted_at: DateTime.utc_now(:second)) |> Repo.update!()
 
       session

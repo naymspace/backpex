@@ -19,19 +19,26 @@ defmodule Backpex.LiveResource.Config do
   `kind` names one entry in the error message (e.g. `"filter"`), `callback` the LiveResource callback the list comes
   from (e.g. `"filters/1"`).
   """
-  def validate_each!(configs, kind, callback, live_resource, validate) when is_list(configs) do
-    Enum.each(configs, fn
-      {key, config} when is_atom(key) and is_map(config) and not is_struct(config) ->
-        validate_entry!(config, kind, key, live_resource, validate)
-
-      other ->
-        raise ArgumentError, shape_message(callback, live_resource, "a keyword list of maps", other)
-    end)
+  def validate_each!(configs, kind, callback, live_resource, validate) do
+    _validated_configs = validated_each!(configs, kind, callback, live_resource, validate)
 
     configs
   end
 
-  def validate_each!(configs, _kind, callback, live_resource, _validate) do
+  @doc """
+  Same as `validate_each!/5`, but returns the maps with their validated options, e.g. with the defaults of the schema.
+  """
+  def validated_each!(configs, kind, callback, live_resource, validate) when is_list(configs) do
+    Enum.map(configs, fn
+      {key, config} when is_atom(key) and is_map(config) and not is_struct(config) ->
+        {key, validate_entry!(config, kind, key, live_resource, validate)}
+
+      other ->
+        raise ArgumentError, shape_message(callback, live_resource, "a keyword list of maps", other)
+    end)
+  end
+
+  def validated_each!(configs, _kind, callback, live_resource, _validate) do
     raise ArgumentError, shape_message(callback, live_resource, "a keyword list of maps", configs)
   end
 
@@ -44,7 +51,7 @@ defmodule Backpex.LiveResource.Config do
     options = Map.to_list(config)
 
     case validate.(options) do
-      {:ok, _validated_options} -> :ok
+      {:ok, validated_options} -> Map.merge(config, Map.new(validated_options))
       {:error, error} -> raise ArgumentError, entry_message(kind, key, live_resource, Exception.message(error))
     end
   end

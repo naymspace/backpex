@@ -1,6 +1,7 @@
 defmodule Backpex.FormComponentTest do
   use ExUnit.Case, async: true
 
+  alias Backpex.Adapters.Ecto, as: EctoAdapter
   alias Backpex.Fields.Upload
   alias Backpex.FormComponent
   alias Backpex.FormComponentTest.PubSub
@@ -60,7 +61,9 @@ defmodule Backpex.FormComponentTest do
     def config(:primary_key), do: :id
     def adapter_config(:schema), do: User
     def fields, do: []
-    def get(id, _fields, _assigns, _live_resource), do: {:ok, %{id: id}}
+    def supports?(_live_resource, _feature), do: true
+    def read(%Backpex.Query{filter: %Backpex.Expr.Call{args: [_ref, id]}}), do: {:ok, [%{id: id}]}
+    def describe(path, live_resource), do: EctoAdapter.describe(path, live_resource)
     def translate({msg, _opts}), do: msg
     def can?(_assigns, _action, _item), do: true
     def singular_name, do: "Item"
@@ -183,7 +186,7 @@ defmodule Backpex.FormComponentTest do
       # The editable field has a refused file, so the save stops before it reaches the database.
       socket =
         %Socket{}
-        |> Phoenix.Component.assign(fields: fields, item: %{}, live_resource: ChangeLive, live_action: :edit)
+        |> Phoenix.Component.assign(fields: fields, item: %{id: 1}, live_resource: ChangeLive, live_action: :edit)
         |> Phoenix.Component.assign(removed_uploads: [])
         |> Phoenix.LiveView.allow_upload(:docs, accept: :any, max_entries: 1)
 
@@ -218,7 +221,7 @@ defmodule Backpex.FormComponentTest do
       # The readonly field got its upload config while it was editable. Its entry isn't done, so consuming it raises.
       socket =
         %Socket{}
-        |> Phoenix.Component.assign(fields: fields, item: %{}, live_resource: ChangeLive, live_action: :edit)
+        |> Phoenix.Component.assign(fields: fields, item: %{id: 1}, live_resource: ChangeLive, live_action: :edit)
         |> Phoenix.Component.assign(removed_uploads: [images: ["old.png"], docs: ["old.pdf"]])
         |> Phoenix.LiveView.allow_upload(:images, accept: :any, max_entries: 1)
         |> Phoenix.LiveView.allow_upload(:docs, accept: :any, max_entries: 1)
@@ -303,7 +306,7 @@ defmodule Backpex.FormComponentTest do
 
     defp save_socket(live_action, assigns) do
       %Socket{}
-      |> Phoenix.Component.assign(fields: [], item: %{}, live_resource: ChangeLive, live_action: live_action)
+      |> Phoenix.Component.assign(fields: [], item: %{id: 1}, live_resource: ChangeLive, live_action: live_action)
       |> Phoenix.Component.assign(removed_uploads: [])
       |> Phoenix.Component.assign(assigns)
     end

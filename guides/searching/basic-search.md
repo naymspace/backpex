@@ -4,8 +4,9 @@ Backpex provides a simple search feature that allows you to search for records i
 
 > #### Info {: .info}
 >
-> Note that fields are searched using a case-insensitive `ilike` query. The characters `%`, `_` and `\` in a search match
-> literally, so a search for `50%` finds only values that contain `50%`.
+> Note that fields are searched using a case-insensitive `ilike` query. Columns that are not strings, such as numbers or
+> dates, are cast to text first. The characters `%`, `_` and `\` in a search match literally, so a search for `50%` finds
+> only values that contain `50%`.
 
 ## Configuration
 

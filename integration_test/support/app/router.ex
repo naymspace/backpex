@@ -34,6 +34,10 @@ defmodule Backpex.Test.Router do
       live_resources "/samples", Backpex.Test.SampleLive
       live_resources "/notes", Backpex.Test.NoteLive
       live_resources "/post-relation-options", Backpex.Test.PostRelationOptionsLive
+      live_resources "/scoped-posts", Backpex.Test.ScopedPostLive
+      live_resources "/memory-notes", Backpex.Test.MemoryNoteLive
+      live_resources "/read-only-notes", Backpex.Test.ReadOnlyNoteLive
+      live_resources "/user-stats", Backpex.Test.UserStatsLive
       live_resources "/user-relation-options", Backpex.Test.UserRelationOptionsLive
       live_resources "/product-short-links", Backpex.Test.ProductShortLinksLive, except: [:new]
       live_resources "/sample-field-options", Backpex.Test.SampleFieldOptionsLive

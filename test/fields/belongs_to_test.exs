@@ -25,9 +25,24 @@ defmodule Backpex.Fields.BelongsToTest do
     end
   end
 
-  defmodule CategoryLive do
+  defmodule Item do
     @moduledoc false
+    use Ecto.Schema
+
+    schema "items" do
+      belongs_to :category, Backpex.Fields.BelongsToTest.Category
+
+      belongs_to :archived_category, {"archived_categories", Backpex.Fields.BelongsToTest.Category},
+        foreign_key: :category_id,
+        define_field: false
+    end
+  end
+
+  defmodule ItemLive do
+    @moduledoc false
+    def config(:adapter), do: Backpex.Adapters.Ecto
     def config(:primary_key), do: :id
+    def adapter_config(:schema), do: Item
     def adapter_config(:repo), do: CategoriesRepo
     def translate({msg, _opts}), do: msg
   end
@@ -63,7 +78,7 @@ defmodule Backpex.Fields.BelongsToTest do
       assert document |> LazyHTML.query("#change_category_id[data-mode=combobox]") |> Enum.any?()
     end
 
-    # The options query leaves the value out, so the label comes from the related item loaded with the item.
+    # The options leave the value out, so the label comes from the related item loaded with the item.
     test "shows the label of a value that is no option" do
       item = %{category: %{id: 3, name: "Archived"}}
       document = render_form([server_search: true, query_limit: 2], value: 3, selected_option: nil, item: item)
@@ -84,8 +99,8 @@ defmodule Backpex.Fields.BelongsToTest do
       assert LazyHTML.attribute(button, "phx-target") == ["1"]
     end
 
-    # A search replaces the options, but the default stays the first option of the options query.
-    test "selects the first option of the options query without a prompt and a value" do
+    # A search replaces the options, but the default stays the first of all options.
+    test "selects the first option without a prompt and a value" do
       document = render_form([server_search: true, query_limit: 2], value: nil, options: [{"Carl", 3}])
 
       assert document |> LazyHTML.query("#change_category_id-anchor") |> LazyHTML.attribute("value") == ["1"]
@@ -106,10 +121,7 @@ defmodule Backpex.Fields.BelongsToTest do
 
       document =
         render_form([searchable_options: true],
-          value: 1,
-          queryable: Category,
-          related_key: :id,
-          display_field_form: :name
+          value: 1
         )
 
       root = LazyHTML.query(document, "#change_category_id")
@@ -121,7 +133,7 @@ defmodule Backpex.Fields.BelongsToTest do
     end
 
     test "has no search input with searchable_options: false" do
-      document = render_form([searchable_options: false], value: 1, queryable: Category)
+      document = render_form([searchable_options: false], value: 1)
 
       refute document |> LazyHTML.query("#change_category_id-search") |> Enum.any?()
     end
@@ -157,7 +169,7 @@ defmodule Backpex.Fields.BelongsToTest do
           field_options: field_options,
           item: %{id: 7},
           value: %{id: 3},
-          live_resource: CategoryLive,
+          live_resource: ItemLive,
           related_key: :id,
           display_field_form: :name,
           readonly: false,
@@ -183,7 +195,7 @@ defmodule Backpex.Fields.BelongsToTest do
 
     # The index view loads the options of its rows at once; a row that renders on its own has none of them.
     test "loads the options of a row that the index view gave none" do
-      document = render_index_form([index_editable: true], queryable: Category, activated: true)
+      document = render_index_form([index_editable: true], activated: true)
 
       assert document |> LazyHTML.query("[role=option]") |> LazyHTML.attribute("data-value") == ["1", "2"]
       assert document |> LazyHTML.query("[data-part=value-label]") |> LazyHTML.text() == "Bert"
@@ -192,7 +204,7 @@ defmodule Backpex.Fields.BelongsToTest do
 
     # Every row of the index view has the select; each renders its popup only once the admin opens it.
     test "renders the select without its popup until the row is activated" do
-      document = render_index_form([index_editable: true], queryable: Category)
+      document = render_index_form(index_editable: true)
       root = LazyHTML.query(document, "#index-form-input-category-7")
 
       assert LazyHTML.attribute(root, "data-on-activate") == ["activate"]
@@ -200,49 +212,47 @@ defmodule Backpex.Fields.BelongsToTest do
       assert document |> LazyHTML.query("[data-part=value-label]") |> LazyHTML.text() == "Bert"
       assert document |> LazyHTML.query("[data-part=popup], [role=option]") |> Enum.empty?()
 
-      document = render_index_form([index_editable: true, lazy_index_form: false], queryable: Category)
+      document = render_index_form(index_editable: true, lazy_index_form: false)
 
       assert document |> LazyHTML.query("#index-form-input-category-7") |> LazyHTML.attribute("data-on-activate") == []
       assert document |> LazyHTML.query("[role=option]") |> LazyHTML.attribute("data-value") == ["1", "2"]
     end
 
     test "names the binding of the options query after the schema, also of a schema with a source" do
-      render_index_form([index_editable: true], queryable: Category)
+      render_index_form(index_editable: true)
       assert Process.get(:categories_query).from.as == :category
 
-      render_index_form([index_editable: true], queryable: {"archived_categories", Category})
+      render_index_form([index_editable: true], name: :archived_category)
       query = Process.get(:categories_query)
       assert query.from.as == :category
       assert query.from.source == {"archived_categories", Category}
     end
 
-    test "names the binding of the options query by custom_alias" do
-      render_index_form([index_editable: true, custom_alias: :topic], queryable: Category)
-
-      assert Process.get(:categories_query).from.as == :topic
-    end
-
     test "keeps the names an options query gives the root binding or a join" do
       aliased_root = fn query, _assigns -> from(category in query, as: :parent) end
-      render_index_form([index_editable: true, options_query: aliased_root], queryable: Category)
+      render_index_form(index_editable: true, options_query: aliased_root)
       assert Process.get(:categories_query).from.as == :parent
 
       aliased_join = fn query, _assigns -> join(query, :left, [c], p in Category, on: p.id == c.id, as: :category) end
-      render_index_form([index_editable: true, options_query: aliased_join], queryable: Category)
+      render_index_form(index_editable: true, options_query: aliased_join)
       query = Process.get(:categories_query)
       assert query.from.as == nil
       assert query.aliases == %{category: 1}
     end
   end
 
-  defp render_index_form(options, assigns) do
+  defp render_index_form(options, assigns \\ []) do
+    {name, assigns} = Keyword.pop(assigns, :name, :category)
+    field_options = field_options(options)
+
     assigns =
       [
-        name: :category,
-        field_options: field_options(options),
+        name: name,
+        field: {name, field_options},
+        field_options: field_options,
         item: %{id: 7},
         value: %{id: 2},
-        live_resource: CategoryLive,
+        live_resource: ItemLive,
         related_key: :id,
         display_field_form: :name,
         readonly: false,
@@ -254,13 +264,15 @@ defmodule Backpex.Fields.BelongsToTest do
 
   defp render_form(options, assigns) do
     {value, assigns} = Keyword.pop(assigns, :value)
+    field_options = field_options(options)
 
     assigns =
       [
         name: :category,
-        field_options: field_options(options),
+        field: {:category, field_options},
+        field_options: field_options,
         form: Phoenix.Component.to_form(%{"category_id" => value}, as: :change),
-        live_resource: CategoryLive,
+        live_resource: ItemLive,
         owner_key: :category_id,
         related_key: :id,
         display_field_form: :name,
