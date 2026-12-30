@@ -48,7 +48,7 @@
     "tailwindcss": "4.3.5"
   },
   "dependencies": {
-    "@floating-ui/dom": "1.8.0",
+    "@floating-ui/dom": "1.8.1",
     "imask": "7.6.1"
   }
 }
